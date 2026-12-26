@@ -66,8 +66,8 @@ for (const overrides of [{ installDir: '/opt/bad%path' }, { serviceName: 'bad/na
 assert.equal(safeInstallCommand({ ...input, platformKey: 'windows-x86_64', mode: 'docker' }, 'windows').command, null);
 assert.equal(safeInstallCommand({ ...input, autoUpdate: true }, 'windows').command, null);
 assert.equal(safeInstallCommand({ ...input, mode: 'docker', autoUpdate: true }, 'linux').command, null);
-assert.equal(agentBinaryUrl('/download', 'windows-x86_64'), '/download/polaris-agent-windows-x86_64.exe');
-assert.equal(agentBinaryUrl('/download', 'linux-aarch64'), '/download/polaris-agent-linux-aarch64');
+assert.equal(agentBinaryUrl('/download', 'windows-x86_64'), '/download/status-agent-windows-x86_64.exe');
+assert.equal(agentBinaryUrl('/download', 'linux-aarch64'), '/download/status-agent-linux-aarch64');
 const groups = groupAgentBuilds([{ key: 'linux-x86_64', version: '0.5.1' }, { key: 'linux-aarch64', version: '0.5.1' }, { key: 'windows-x86_64', version: '0.5.1' }]);
 assert.deepEqual(groups.map(group => [group.os, group.builds.length]), [['linux', 2], ['windows', 1]]);
 console.log('PASS short install commands: current domain/protocol/port, credentials, defaults, reinstall and platform groups');

@@ -240,7 +240,7 @@ func readAgentReleaseWithMirror(refresh bool, mirror string) (Object, error) {
 			ext = ".exe"
 		}
 		size, ok := e["size"].(float64)
-		if !ok || size != math.Trunc(size) || !contains([]string{"linux-x86_64", "linux-aarch64", "windows-x86_64", "darwin-x86_64", "darwin-aarch64"}, key) || seen[key] || str(e, "version") != version || file != "polaris-agent-"+version+"-"+key+ext || size <= 0 || size > 64<<20 || !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(str(e, "sha256")) {
+		if !ok || size != math.Trunc(size) || !contains([]string{"linux-x86_64", "linux-aarch64", "windows-x86_64", "darwin-x86_64", "darwin-aarch64"}, key) || seen[key] || str(e, "version") != version || file != "status-agent-"+version+"-"+key+ext || size <= 0 || size > 64<<20 || !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(str(e, "sha256")) {
 			return nil, failure("invalid_release_manifest", 502)
 		}
 		seen[key] = true

@@ -6,7 +6,7 @@ import releaseSource from '../../shared/agent-release-repository.json' with { ty
 
 const repository = releaseSource.repository;
 const tag = 'v0.2.0';
-const file = 'polaris-agent-0.2.0-linux-x86_64';
+const file = 'status-agent-0.2.0-linux-x86_64';
 const manifest = { repository, tag, version: '0.2.0', platforms: [
   { key: 'linux-x86_64', file, version: '0.2.0', size: 7, sha256: 'a'.repeat(64) },
 ] };

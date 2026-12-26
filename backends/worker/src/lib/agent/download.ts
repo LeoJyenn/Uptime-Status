@@ -17,7 +17,7 @@ export async function agentCapabilities(c: Context<{ Bindings: Env }>) {
 export const agentReleaseManifest = agentCapabilities;
 export async function downloadAgentArtifact(c: Context<{ Bindings: Env }>) {
   const file = c.req.param('file') ?? '';
-  const match = /^polaris-agent-(?:(\d+\.\d+\.\d+)-)?(linux-x86_64|linux-aarch64|windows-x86_64|darwin-x86_64|darwin-aarch64)(\.exe)?$/.exec(file);
+  const match = /^status-agent-(?:(\d+\.\d+\.\d+)-)?(linux-x86_64|linux-aarch64|windows-x86_64|darwin-x86_64|darwin-aarch64)(\.exe)?$/.exec(file);
   if (!match || (match[2] === 'windows-x86_64') !== (match[3] === '.exe')) return c.json({ error: 'unsupported_platform', supported: Object.keys(PROBE_PLATFORMS) }, 422);
   try {
     const mirror = await readSetting(c.env, 'site.githubMirror');

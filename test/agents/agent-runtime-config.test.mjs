@@ -12,7 +12,7 @@ const mf = new Miniflare({ modules: true, script: bundle.outputFiles[0].text, co
 const request = (path, method = 'GET', body, auth = true) => mf.dispatchFetch('http://config.test' + path, { method, headers: { ...(auth ? { authorization: 'Bearer config-fixture-admin' } : {}), 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 const checked = async (response, status = 200) => { assert.equal(response.status, status, await response.clone().text()); return response.json(); };
 const initial = { sample_interval_secs: 5, report_interval_secs: 60, include_nics: [], exclude_nics: ['lo'], include_mounts: [], exclude_mounts: ['/proc'], auto_update: false };
-const installation = { service_tier: 'manual', config_path: '/fixture/config.json', executable_path: '/fixture/polaris-agent', auto_update_supported: false };
+const installation = { service_tier: 'manual', config_path: '/fixture/config.json', executable_path: '/fixture/status-agent', auto_update_supported: false };
 
 try {
   await checked(await request('/api/auth/setup', 'POST', { credential: 'config-fixture-admin', username: 'config-fixture', password: 'config-fixture-password' }));

@@ -1619,7 +1619,7 @@
     "downloadHint": "如果你想手动放二进制或写自己的 agent，也可以直接下。",
     "buildsLoading": "正在加载 Agent 下载列表…",
     "registerCommand": "注册全局命令",
-    "registerCommandHint": "安装后可在任意目录使用 polaris-agent 查看状态和管理服务。",
+    "registerCommandHint": "安装后可在任意目录使用 status-agent 查看状态和管理服务。",
     "autoDetectArch": "安装器会自动识别主机架构。",
     "manageCommand": "安装后管理",
     "manageCommandHint": "安装完成后，在新终端中运行这些命令。",

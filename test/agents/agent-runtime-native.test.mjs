@@ -10,11 +10,11 @@ import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 import { workerBundlePlugins } from '../helpers/bundle-worker.mjs';
 
-const binary = resolve(process.env.AGENT_RUNTIME_TEST_BIN ?? join(process.env.CARGO_TARGET_DIR ?? 'agent/target', 'debug', process.platform === 'win32' ? 'polaris-agent.exe' : 'polaris-agent'));
+const binary = resolve(process.env.AGENT_RUNTIME_TEST_BIN ?? join(process.env.CARGO_TARGET_DIR ?? 'agent/target', 'debug', process.platform === 'win32' ? 'status-agent.exe' : 'status-agent'));
 await readFile(binary);
 const versionResult = spawnSync(binary, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
 assert.equal(versionResult.status, 0, versionResult.error?.message ?? versionResult.stderr);
-const version = versionResult.stdout.trim().match(/^polaris-agent (\S+)$/)?.[1];
+const version = versionResult.stdout.trim().match(/^status-agent (\S+)$/)?.[1];
 assert.ok(version, 'Agent binary must report its version');
 const bundle = await build({ stdin: { contents: `import worker from './backends/worker/src/index.ts'; export default { ...worker, fetch(request,env,ctx) { if(env.RUNTIME_TEST_HTTP && request.headers.get('upgrade')==='websocket') return new Response('fixture forces HTTP fallback',{status:426}); return worker.fetch(request,env,ctx); } };`, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, write: false, format: 'esm', platform: 'neutral', target: 'es2022', plugins: workerBundlePlugins(), logLevel: 'error' });
 const pause = ms => new Promise(done=>setTimeout(done,ms));
@@ -23,7 +23,7 @@ async function run(transport, locked = null) {
   const owner=crypto.randomUUID();
   const directory=await mkdtemp(join(tmpdir(),'uptime-polaris-runtime-native-'));
   await writeFile(join(directory,'.owner'),owner);
-  const executable=join(directory,process.platform==='win32'?'polaris-agent.exe':'polaris-agent');
+  const executable=join(directory,process.platform==='win32'?'status-agent.exe':'status-agent');
   const mf=new Miniflare({ modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2025-01-01',compatibilityFlags:['nodejs_compat'],host:'127.0.0.1',port:0,analyticsEngineDatasets: { UPTIME: { dataset: 'setup_fixture' } }, d1Databases:['DB'],kvNamespaces:{CONFIG:'agent-runtime-native-config'},bindings:{ADMIN_TOKEN:'runtime-native-secret',RUNTIME_TEST_HTTP:transport==='http'} });
   let child;
   let exited;

@@ -42,7 +42,7 @@ func TestAgentReleaseContract(t *testing.T) {
 		releaseCache.Unlock()
 	}()
 	tag, version := "v0.2.0", "0.2.0"
-	file := "polaris-agent-0.2.0-linux-x86_64"
+	file := "status-agent-0.2.0-linux-x86_64"
 	entry := Object{"key": "linux-x86_64", "file": file, "version": version, "size": 7, "sha256": strings.Repeat("a", 64)}
 	manifest := Object{"repository": releaseRepository, "tag": tag, "version": version, "platforms": []Object{entry}}
 	mode := "limited"

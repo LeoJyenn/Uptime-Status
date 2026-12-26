@@ -1619,7 +1619,7 @@
     "downloadHint": "Vous pouvez aussi déposer le binaire vous-même si vous préférez.",
     "buildsLoading": "Chargement des téléchargements Agent…",
     "registerCommand": "Enregistrer la commande globale",
-    "registerCommandHint": "Utilisez polaris-agent depuis tout dossier pour vérifier l’état et gérer le service.",
+    "registerCommandHint": "Utilisez status-agent depuis tout dossier pour vérifier l’état et gérer le service.",
     "autoDetectArch": "Le programme d’installation détecte automatiquement l’architecture.",
     "manageCommand": "Gérer après installation",
     "manageCommandHint": "Après l’installation, exécutez ces commandes dans un nouveau terminal.",

@@ -1619,7 +1619,7 @@
     "downloadHint": "手動でバイナリを配置したい場合もここからダウンロードできます。",
     "buildsLoading": "Agent のダウンロード一覧を読み込み中…",
     "registerCommand": "グローバルコマンドを登録",
-    "registerCommandHint": "インストール後は、どのディレクトリからでも polaris-agent で状態の確認やサービスの管理ができます。",
+    "registerCommandHint": "インストール後は、どのディレクトリからでも status-agent で状態の確認やサービスの管理ができます。",
     "autoDetectArch": "インストーラーがホストのアーキテクチャを自動検出します。",
     "manageCommand": "インストール後の管理",
     "manageCommandHint": "インストール後、新しいターミナルで次のコマンドを実行してください。",

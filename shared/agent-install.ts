@@ -41,7 +41,7 @@ export function installModesForPlatform(platform: InstallPlatform): InstallMode[
 
 export function agentBinaryUrl(downloadBase: string, platformKey: string): string {
   const extension = platformKey.startsWith('windows-') ? '.exe' : '';
-  return `${downloadBase}/polaris-agent-${platformKey}${extension}`;
+  return `${downloadBase}/status-agent-${platformKey}${extension}`;
 }
 
 export function agentInstallScriptUrl(platform: InstallPlatform | 'posix', githubMirror?: string): string {
@@ -76,7 +76,7 @@ export function safeInstallCommand(
 /** 按目标 shell 引用参数并生成安装或重装命令。 / Quote arguments for the target shell and generate an install or reinstall command. */
 export function buildInstallCommand(options: InstallCommandOptions, platform: 'posix' | 'windows'): string {
   if (!options.endpoint || !options.token || (!options.detectPlatform && !options.platformKey)) throw new Error('platform, endpoint, and an Agent token are required');
-  if (!/^[A-Za-z0-9_.@-]+$/.test(options.serviceName ?? 'polaris-agent')) throw new Error('invalid service name');
+  if (!/^[A-Za-z0-9_.@-]+$/.test(options.serviceName ?? 'status-agent')) throw new Error('invalid service name');
   if (!Number.isInteger(options.sampleInterval) || options.sampleInterval < 1 ||
       !Number.isInteger(options.reportInterval) || options.reportInterval > 1800 ||
       options.sampleInterval > options.reportInterval) throw new Error('invalid sample/report interval');
@@ -96,7 +96,7 @@ export function buildInstallCommand(options: InstallCommandOptions, platform: 'p
     ['include-nics', options.includeNics ?? ''], ['exclude-nics', options.excludeNics ?? ''],
     ['include-mounts', options.includeMounts ?? ''], ['exclude-mounts', options.excludeMounts ?? ''],
     ['install-dir', options.installDir ?? ''],
-    ['service-name', options.serviceName && options.serviceName !== 'polaris-agent' ? options.serviceName : ''],
+    ['service-name', options.serviceName && options.serviceName !== 'status-agent' ? options.serviceName : ''],
   ];
   const pairs = values.filter(([, value]) => value !== '');
   const update = options.autoUpdate === true ? true : reinstall && options.autoUpdate === false ? false : undefined;

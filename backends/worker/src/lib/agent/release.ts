@@ -94,7 +94,7 @@ async function load(mirror: string): Promise<AgentManifest> {
   if (!manifest || manifest.repository !== AGENT_RELEASE_REPOSITORY || manifest.tag !== tag || manifest.version !== version || !Array.isArray(manifest.platforms) || !manifest.platforms.length) throw new Error('invalid_release_manifest');
   const seen = new Set<string>();
   for (const item of manifest.platforms) {
-    if (!item || typeof item.key !== 'string' || !Object.hasOwn(PROBE_PLATFORMS, item.key) || seen.has(item.key) || item.version !== version || item.file !== `polaris-agent-${version}-${item.key}${PROBE_PLATFORMS[item.key]}` || !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > 64 * 1024 * 1024 || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)) throw new Error('invalid_release_manifest');
+    if (!item || typeof item.key !== 'string' || !Object.hasOwn(PROBE_PLATFORMS, item.key) || seen.has(item.key) || item.version !== version || item.file !== `status-agent-${version}-${item.key}${PROBE_PLATFORMS[item.key]}` || !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > 64 * 1024 * 1024 || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)) throw new Error('invalid_release_manifest');
     seen.add(item.key);
   }
   return manifest;

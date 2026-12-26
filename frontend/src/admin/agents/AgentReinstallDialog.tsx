@@ -63,7 +63,7 @@ export function AgentReinstallDialog({ token, config, onClose }: { token: string
               sampleInterval: config?.sample_interval_secs ?? 5, reportInterval: config?.report_interval_secs ?? 60,
               includeNics: config?.include_nics.join(',') ?? '', excludeNics: config?.exclude_nics.join(',') ?? '',
               includeMounts: config?.include_mounts.join(',') ?? '', excludeMounts: config?.exclude_mounts.join(',') ?? '',
-              installDir: '', serviceName: 'polaris-agent', autoUpdate: config?.auto_update === true,
+              installDir: '', serviceName: 'status-agent', autoUpdate: config?.auto_update === true,
               githubMirror: mirrorState.value,
             }, os);
             return <section key={os} className="polaris-well p-3.5">

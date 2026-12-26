@@ -1619,7 +1619,7 @@
     "downloadHint": "직접 바이너리를 배치하고 싶다면 여기서 다운로드할 수 있습니다.",
     "buildsLoading": "Agent 다운로드 목록 불러오는 중…",
     "registerCommand": "전역 명령 등록",
-    "registerCommandHint": "설치 후 모든 디렉터리에서 polaris-agent로 상태를 확인하고 서비스를 관리할 수 있습니다.",
+    "registerCommandHint": "설치 후 모든 디렉터리에서 status-agent로 상태를 확인하고 서비스를 관리할 수 있습니다.",
     "autoDetectArch": "설치 프로그램이 호스트 아키텍처를 자동으로 감지합니다.",
     "manageCommand": "설치 후 관리",
     "manageCommandHint": "설치가 완료되면 새 터미널에서 다음 명령을 실행하세요.",

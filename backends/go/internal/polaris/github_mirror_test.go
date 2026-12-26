@@ -42,7 +42,7 @@ func TestAgentReleaseWithMirrorDirect200AndCacheIsolation(t *testing.T) {
 
 	mirror := "https://gh.proxy.org/v1"
 	const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	manifestJSON := `{"repository":"` + releaseRepository + `","tag":"v1.2.3","version":"1.2.3","platforms":[{"key":"linux-x86_64","file":"polaris-agent-1.2.3-linux-x86_64","size":1024,"sha256":"` + sha + `","version":"1.2.3"}]}`
+	manifestJSON := `{"repository":"` + releaseRepository + `","tag":"v1.2.3","version":"1.2.3","platforms":[{"key":"linux-x86_64","file":"status-agent-1.2.3-linux-x86_64","size":1024,"sha256":"` + sha + `","version":"1.2.3"}]}`
 
 	var requested []string
 	releaseClient = &http.Client{
@@ -67,7 +67,7 @@ func TestAgentReleaseWithMirrorDirect200AndCacheIsolation(t *testing.T) {
 	if str(manifest, "version") != "1.2.3" {
 		t.Fatalf("manifest version = %q", str(manifest, "version"))
 	}
-	if got := agentReleaseURLWithMirror("v1.2.3", "polaris-agent-1.2.3-linux-x86_64", mirror); got != mirror+"/https://github.com/"+releaseRepository+"/releases/download/v1.2.3/polaris-agent-1.2.3-linux-x86_64" {
+	if got := agentReleaseURLWithMirror("v1.2.3", "status-agent-1.2.3-linux-x86_64", mirror); got != mirror+"/https://github.com/"+releaseRepository+"/releases/download/v1.2.3/status-agent-1.2.3-linux-x86_64" {
 		t.Fatalf("mirrored release url = %q", got)
 	}
 	// Direct cache bucket must remain isolated from mirror cache bucket.
@@ -93,7 +93,7 @@ func TestAgentReleaseWithMirrorDirectRedirectToReleaseAssets(t *testing.T) {
 
 	mirror := "https://gh.proxy.org/v1"
 	const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	manifestJSON := `{"repository":"` + releaseRepository + `","tag":"v2.0.0","version":"2.0.0","platforms":[{"key":"linux-x86_64","file":"polaris-agent-2.0.0-linux-x86_64","size":2048,"sha256":"` + sha + `","version":"2.0.0"}]}`
+	manifestJSON := `{"repository":"` + releaseRepository + `","tag":"v2.0.0","version":"2.0.0","platforms":[{"key":"linux-x86_64","file":"status-agent-2.0.0-linux-x86_64","size":2048,"sha256":"` + sha + `","version":"2.0.0"}]}`
 	assetURL := "https://release-assets.githubusercontent.com/github-production-release-asset/999?sig=xyz"
 
 	releaseClient = &http.Client{

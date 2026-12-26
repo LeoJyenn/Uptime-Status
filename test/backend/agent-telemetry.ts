@@ -40,7 +40,7 @@ export async function testAgentTelemetry(db: DBAdapter, env: Env): Promise<void>
     assert.equal(response.status, status, JSON.stringify(result));
     return result;
   };
-  const installation = { service_tier: null, config_path: '/config', executable_path: '/polaris-agent', auto_update_supported: true };
+  const installation = { service_tier: null, config_path: '/config', executable_path: '/status-agent', auto_update_supported: true };
   const exchange = (config: unknown = fixture.core, revision: string | null = null, status = 200) => request(`/exchange/${token}`, 'POST', { config, revision, installation }, status);
   const full = { ...fixture.core, ...fixture.defaults };
   await writeSettings(env, { 'security.allowAgentCommands': true });

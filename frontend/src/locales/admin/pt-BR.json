@@ -1619,7 +1619,7 @@
     "downloadHint": "Também é possível baixar o binário e instalá-lo à mão.",
     "buildsLoading": "Carregando downloads do Agent…",
     "registerCommand": "Registrar comando global",
-    "registerCommandHint": "Use polaris-agent em qualquer diretório para verificar o estado e gerenciar o serviço.",
+    "registerCommandHint": "Use status-agent em qualquer diretório para verificar o estado e gerenciar o serviço.",
     "autoDetectArch": "O instalador detecta a arquitetura do host automaticamente.",
     "manageCommand": "Gerenciar após a instalação",
     "manageCommandHint": "Após a instalação, execute estes comandos em um novo terminal.",

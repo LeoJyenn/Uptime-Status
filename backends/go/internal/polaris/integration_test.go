@@ -621,7 +621,7 @@ func TestAgentRPCQueuesConfigurationAndRedaction(t *testing.T) {
 	code, result = s.request(t, "POST", "/api/public/agent/commands/"+secret+"/result", Object{"id": commandID, "lease_token": command["lease_token"], "ok": true, "message": "restarting"}, false)
 	expectStatus(t, code, 200, result)
 	config := Object{"sample_interval_secs": 5, "report_interval_secs": 60, "include_nics": []string{}, "exclude_nics": []string{"lo"}, "include_mounts": []string{}, "exclude_mounts": []string{}, "auto_update": false}
-	installation := Object{"service_tier": "systemd", "config_path": "/etc/polaris-agent/config.json", "executable_path": "/usr/local/bin/polaris-agent", "auto_update_supported": true}
+	installation := Object{"service_tier": "systemd", "config_path": "/etc/status-agent/config.json", "executable_path": "/usr/local/bin/status-agent", "auto_update_supported": true}
 	code, result = s.request(t, "POST", "/api/public/agent/config/"+secret, Object{"config": config, "installation": installation, "revision": nil}, false)
 	expectStatus(t, code, 200, result)
 	config["sample_interval_secs"] = 10

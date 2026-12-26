@@ -104,7 +104,7 @@ func TestAgentTelemetryConfigExchange(t *testing.T) {
 	id := str(agent, "id")
 	code, out := s.request(t, "PUT", "/api/admin/settings", Object{"security.allowAgentCommands": true}, true)
 	expectStatus(t, code, 200, out)
-	installation := Object{"service_tier": nil, "config_path": "/config", "executable_path": "/polaris-agent", "auto_update_supported": true}
+	installation := Object{"service_tier": nil, "config_path": "/config", "executable_path": "/status-agent", "auto_update_supported": true}
 	exchange := func(config Object, revision any, status int) Object {
 		t.Helper()
 		code, out := s.request(t, "POST", "/api/public/agent/config/"+str(agent, "token"), Object{"config": config, "revision": revision, "installation": installation}, false)

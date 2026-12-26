@@ -1619,7 +1619,7 @@
     "downloadHint": "You can also drop the binary yourself if you prefer to install by hand.",
     "buildsLoading": "Loading Agent downloads…",
     "registerCommand": "Register global command",
-    "registerCommandHint": "Use polaris-agent from any directory to check status and manage the service.",
+    "registerCommandHint": "Use status-agent from any directory to check status and manage the service.",
     "autoDetectArch": "The installer detects the host architecture automatically.",
     "manageCommand": "Manage after installation",
     "manageCommandHint": "After installation, run these commands in a new terminal.",

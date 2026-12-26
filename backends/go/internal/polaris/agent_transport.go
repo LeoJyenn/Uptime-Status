@@ -12,7 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var binaryPattern = regexp.MustCompile(`^polaris-agent-(?:(\d+\.\d+\.\d+)-)?(linux-x86_64|linux-aarch64|windows-x86_64|darwin-x86_64|darwin-aarch64)(\.exe)?$`)
+var binaryPattern = regexp.MustCompile(`^status-agent-(?:(\d+\.\d+\.\d+)-)?(linux-x86_64|linux-aarch64|windows-x86_64|darwin-x86_64|darwin-aarch64)(\.exe)?$`)
 
 func (a *App) agentDownload(w http.ResponseWriter, r *http.Request) error {
 	file := r.PathValue("file")

@@ -8,7 +8,7 @@ assert.equal(agentReleaseFailureReason(new Error('private details')), 'github_un
 
 const tag = 'v0.2.0';
 const version = '0.2.0';
-const file = `polaris-agent-${version}-linux-x86_64`;
+const file = `status-agent-${version}-linux-x86_64`;
 const base = `https://github.com/${AGENT_RELEASE_REPOSITORY}/releases/download/${tag}/`;
 const latest = `https://github.com/${AGENT_RELEASE_REPOSITORY}/releases/latest/download/manifest.json`;
 const asset = 'https://release-assets.githubusercontent.com/fixture/manifest.json';
@@ -45,7 +45,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch;
 function context(file = '') {
   return {
-    env: {}, req: { url: 'https://site.test/api/public/agent/download', param: () => file },
+    env: { DATABASE_TYPE: 'd1', DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [{ json: '{}', revision: 'test' }], meta: {} }) }) }) } }, req: { url: 'https://site.test/api/public/agent/download', param: () => file },
     json: (body: unknown, status = 200) => ({ body, status }), header: () => undefined,
     body: (body: BodyInit | null) => new Response(body),
   };
@@ -74,11 +74,11 @@ assert.deepEqual(good.body, manifest);
 assert.deepEqual(concurrent.body, manifest);
 assert.deepEqual(calls.slice(before), [latest, base + 'manifest.json', asset]);
 const beforeDownload = calls.length;
-const redirect = await downloadAgentArtifact(context('polaris-agent-linux-x86_64') as never) as Response;
+const redirect = await downloadAgentArtifact(context('status-agent-linux-x86_64') as never) as Response;
 assert.equal(redirect.status, 302);
 assert.equal(redirect.headers.get('location'), base + file);
 assert.equal(calls.length, beforeDownload);
-assert.equal((await downloadAgentArtifact(context('polaris-agent-windows-aarch64.exe') as never) as { status: number }).status, 422);
-assert.equal((await downloadAgentArtifact(context('polaris-agent-darwin-aarch64') as never) as { status: number }).status, 501);
-assert.equal((await downloadAgentArtifact(context('polaris-agent-0.1.0-linux-x86_64') as never) as { status: number }).status, 501);
+assert.equal((await downloadAgentArtifact(context('status-agent-windows-aarch64.exe') as never) as { status: number }).status, 422);
+assert.equal((await downloadAgentArtifact(context('status-agent-darwin-aarch64') as never) as { status: number }).status, 501);
+assert.equal((await downloadAgentArtifact(context('status-agent-0.1.0-linux-x86_64') as never) as { status: number }).status, 501);
 console.log('PASS Agent release discovery without the GitHub API, redirect/manifest validation, downloads, and shared cache');

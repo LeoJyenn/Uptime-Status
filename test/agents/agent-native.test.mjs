@@ -23,7 +23,7 @@ if (process.platform !== 'win32') {
 
 const root = process.cwd();
 const defaultTargetDir = join(root, 'agent', 'target');
-const binary = process.env.AGENT_NATIVE_BINARY ?? join(process.env.CARGO_TARGET_DIR ?? defaultTargetDir, 'debug', 'polaris-agent.exe');
+const binary = process.env.AGENT_NATIVE_BINARY ?? join(process.env.CARGO_TARGET_DIR ?? defaultTargetDir, 'debug', 'status-agent.exe');
 if (!existsSync(binary) && !process.env.AGENT_NATIVE_BINARY) {
   const message = `native agent acceptance requires a compiled agent: ${binary}`;
   if (process.env.UPTIME_AGENT_NATIVE_REQUIRED === '1') throw new Error(message);
@@ -36,7 +36,7 @@ const configPath = join(privateDir, 'agent-config.json');
 const pfxPassword = 'uptime-polaris-native-fixture';
 const versionResult = spawnSync(binary, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
 assert.equal(versionResult.status, 0, versionResult.error?.message ?? versionResult.stderr);
-const expectedVersion = versionResult.stdout.trim().match(/^polaris-agent (\S+)$/)?.[1];
+const expectedVersion = versionResult.stdout.trim().match(/^status-agent (\S+)$/)?.[1];
 assert.ok(expectedVersion, 'Agent binary must report its version');
 const adminToken = 'native-fixture-admin-token';
 const logs = [];
