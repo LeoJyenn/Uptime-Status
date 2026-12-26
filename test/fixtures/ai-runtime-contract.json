@@ -1,0 +1,7 @@
+[
+  {"name":"quota-is-failure-not-warn","steps":[{"status":200,"body":{"choices":[{"message":{"content":"OK"}}]},"outcome":"ok","backoff":0},{"status":429,"body":{"error":{"code":"rate_limit_exceeded"}},"outcome":"rate_limited","retryAfter":7200,"backoff":7200},{"status":429,"body":{"error":{"code":"insufficient_quota"}},"outcome":"quota_exhausted","backoff":0},{"status":200,"body":{"choices":[{"message":{"content":"OK"}}]},"outcome":"ok","backoff":0}],"total":4,"ok":2,"settled":"up"},
+  {"name":"three-confirmed-failures","steps":[{"status":503,"body":{},"outcome":"upstream_unavailable","backoff":0},{"status":503,"body":{},"outcome":"upstream_unavailable","backoff":0},{"status":503,"body":{},"outcome":"upstream_unavailable","backoff":0}],"total":3,"ok":0,"settled":"down"},
+  {"name":"authentication-uses-model-interval","steps":[{"status":401,"body":{},"outcome":"authentication_failed","backoff":0}],"total":1,"ok":0,"settled":"up"},
+  {"name":"permission-uses-model-interval","steps":[{"status":403,"body":{},"outcome":"permission_denied","backoff":0}],"total":1,"ok":0,"settled":"up"},
+  {"name":"explicit-wait-and-ambiguous-429","steps":[{"status":429,"body":{"error":{"code":"insufficient_quota"}},"outcome":"quota_exhausted","retryAfter":1200,"backoff":1200},{"status":429,"body":{},"outcome":"rate_limit_or_quota","backoff":900}],"total":2,"ok":0,"settled":"up"}
+]
