@@ -300,14 +300,20 @@ func (a *App) leaseAgentQueue(ctx context.Context, t *transaction, agentID, kind
 		if str(row, "state") == "leased" && integer(row, "lease_until") > now {
 			continue
 		}
-		if kind == "command" && !contains([]string{"upgrade", "restart", "re_report"}, str(row, "action")) {
-			row["state"] = "expired"
-			if e = t.put(kind, id, row); e != nil {
-				return nil, e
+		action := str(row, "action")
+		uninstall := kind == "command" && action == "uninstall"
+		expired := scheduled+ttl < now || integer(row, "attempts") >= 3 || (kind == "command" && !isCommandAction(action))
+		if uninstall {
+			expired = expired || scheduled+uninstallTTLSeconds <= now
+			if !expired {
+				live, err := t.get("machine", agentID)
+				if err != nil {
+					return nil, err
+				}
+				expired = checkCommandTarget(live, action, now) != nil
 			}
-			continue
 		}
-		if scheduled+ttl < now || integer(row, "attempts") >= 3 {
+		if expired {
 			row["state"] = "expired"
 			if e = t.put(kind, id, row); e != nil {
 				return nil, e
@@ -357,6 +363,9 @@ func (a *App) leaseAgentQueue(ctx context.Context, t *transaction, agentID, kind
 		}
 		lease := token(32)
 		until := now + 120
+		if uninstall {
+			until = min(until, scheduled+uninstallTTLSeconds)
+		}
 		if kind == "probe_job" {
 			until = now + integer(row, "timeout_ms")/1000 + 120
 		}
@@ -526,9 +535,29 @@ func (a *App) agentProbeResult(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (a *App) enqueueCommand(ctx context.Context, id, action string) (string, error) {
-	if !contains([]string{"upgrade", "restart", "re_report"}, action) {
+const uninstallTTLSeconds int64 = 300
+
+func isCommandAction(action string) bool {
+	return contains([]string{"upgrade", "restart", "re_report", "uninstall"}, action)
+}
+
+func checkCommandTarget(live Object, action string, now int64) error {
+	caps := stringsOf(live["capabilities"])
+	if !contains(caps, "commands") || (action == "uninstall" && !contains(caps, "uninstall_v1")) {
+		return failure("agent_unsupported", 409)
+	}
+	if online := agentOnline(live, now); online == nil || !*online {
+		return failure("agent_offline", 409)
+	}
+	return nil
+}
+
+func (a *App) enqueueCommand(ctx context.Context, id, action, confirmAgentID string) (string, error) {
+	if !isCommandAction(action) {
 		return "", failure("unknown_action", 400)
+	}
+	if action == "uninstall" && confirmAgentID != id {
+		return "", failure("uninstall_confirmation_required", 400)
 	}
 	settings, e := a.settings(ctx)
 	if e != nil {
@@ -548,12 +577,8 @@ func (a *App) enqueueCommand(ctx context.Context, id, action string) (string, er
 	if e != nil {
 		return "", e
 	}
-	if !contains(stringsOf(live["capabilities"]), "commands") {
-		return "", failure("agent_unsupported", 409)
-	}
-	online := agentOnline(live, time.Now().Unix())
-	if online == nil || !*online {
-		return "", failure("agent_offline", 409)
+	if e := checkCommandTarget(live, action, time.Now().Unix()); e != nil {
+		return "", e
 	}
 	if action == "upgrade" {
 		mirror, err := a.githubMirror(ctx)
@@ -581,7 +606,7 @@ func (a *App) issueCommand(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	id, e := a.enqueueCommand(r.Context(), r.PathValue("id"), str(b, "action"))
+	id, e := a.enqueueCommand(r.Context(), r.PathValue("id"), str(b, "action"), str(b, "confirmAgentId"))
 	if e != nil {
 		return e
 	}
@@ -597,9 +622,13 @@ func (a *App) batchCommands(w http.ResponseWriter, r *http.Request) error {
 	if len(ids) < 1 || len(ids) > 500 {
 		return failure("invalid_request", 400)
 	}
+	action := str(b, "action")
+	if action == "uninstall" {
+		return failure("unknown_action", 400)
+	}
 	results := []Object{}
 	for _, id := range ids {
-		_, e := a.enqueueCommand(r.Context(), id, str(b, "action"))
+		_, e := a.enqueueCommand(r.Context(), id, action, "")
 		row := Object{"id": id, "ok": e == nil}
 		if e != nil {
 			row["error"] = e.Error()
@@ -662,7 +691,8 @@ func (a *App) agentCommandResult(w http.ResponseWriter, r *http.Request) error {
 			duplicate = true
 			return nil
 		}
-		if str(row, "state") != "leased" || !constantEqual(str(row, "lease_token"), str(b, "lease_token")) || integer(row, "lease_until") < time.Now().Unix() {
+		now, until := time.Now().Unix(), integer(row, "lease_until")
+		if str(row, "state") != "leased" || !constantEqual(str(row, "lease_token"), str(b, "lease_token")) || until < now || (str(row, "action") == "uninstall" && until == now) {
 			return failure("stale", 409)
 		}
 		row["ok"] = 0

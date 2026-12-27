@@ -172,7 +172,7 @@ agentRoutes.delete('/api/admin/agents/:id', async (c) => {
 
 import { currentUser } from '../auth/routes';
 import { clampInteger } from '../util';
-import { COMMAND_CAPABILITY, commandsEnabled, enqueueCommand, enqueueCommands, isCommandAction, listCommandsForAgent } from './commands';
+import { COMMAND_CAPABILITY, commandsEnabled, enqueueCommand, enqueueCommands, isBatchCommandAction, listCommandsForAgent } from './commands';
 import { loadAgentDetail } from './detail';
 
 agentRoutes.post('/api/admin/agents/:id/commands', async (c) => {
@@ -183,7 +183,7 @@ agentRoutes.post('/api/admin/agents/:id/commands', async (c) => {
   } catch {
     return c.json({ error: 'invalid_request' }, 400);
   }
-  const action = (body as { action?: unknown })?.action;
+  const raw = body as { action?: unknown; confirmAgentId?: unknown };
 
   let issuedBy: string | null = null;
   try {
@@ -196,12 +196,12 @@ agentRoutes.post('/api/admin/agents/:id/commands', async (c) => {
 
   let result;
   try {
-    result = await enqueueCommand(c.env, c.req.param('id'), action, issuedBy, Math.floor(Date.now() / 1000));
+    result = await enqueueCommand(c.env, c.req.param('id'), raw?.action, issuedBy, Math.floor(Date.now() / 1000), raw?.confirmAgentId);
   } catch {
     return c.json({ error: 'database_unavailable' }, 503);
   }
   if (!result.ok) {
-    const status = result.error === 'unknown_action' ? 400
+    const status = result.error === 'unknown_action' || result.error === 'uninstall_confirmation_required' ? 400
       : result.error === 'agent_not_found' ? 404
       // Both "too old to understand" and "offline right now" are conflicts with
       // the request as made, not authorization failures - and each is separately
@@ -232,7 +232,7 @@ agentRoutes.post('/api/admin/agents/batch-commands', async (c) => {
     ? [...new Set(raw.ids.filter((id): id is string => typeof id === 'string' && id.length > 0))]
     : [];
   if (ids.length === 0 || ids.length > 100) return c.json({ error: 'invalid_ids' }, 400);
-  if (!isCommandAction(raw?.action)) return c.json({ error: 'unknown_action' }, 400);
+  if (!isBatchCommandAction(raw?.action)) return c.json({ error: 'unknown_action' }, 400);
 
   let issuedBy: string | null = null;
   try {

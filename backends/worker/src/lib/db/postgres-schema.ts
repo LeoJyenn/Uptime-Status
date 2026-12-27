@@ -203,5 +203,9 @@ export const POSTGRES_MIGRATIONS: readonly { name: string; sql: string }[] = [
   {
     "name": "0054_agent_keepalive.postgres.sql",
     "sql": "CREATE TABLE IF NOT EXISTS agent_keepalive (\n  agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,\n  reported_json TEXT NOT NULL,\n  reported_at BIGINT NOT NULL,\n  desired_json TEXT,\n  desired_revision TEXT,\n  issued_at BIGINT\n);\n"
+  },
+  {
+    "name": "0055_agent_uninstall.postgres.sql",
+    "sql": "-- Replace only the action CHECK from 0011, preserving rows and indexes.\nALTER TABLE agent_commands\n  DROP CONSTRAINT agent_commands_action_check,\n  ADD CONSTRAINT agent_commands_action_check\n    CHECK (action IN ('upgrade', 'restart', 're_report', 'check_update', 'uninstall'));\n"
   }
 ];

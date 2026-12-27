@@ -1021,6 +1021,7 @@ function AgentDetailContent() {
       ) : null}
       {commandsOpen ? (
         <AgentCommandsDialog
+          key={agent.id}
           agent={agent}
           onClose={() => setCommandsOpen(false)}
           onCommandsLoaded={() => undefined}

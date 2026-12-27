@@ -186,7 +186,7 @@ WebSocket 目标是 `ws://` 或 `wss://` URL。UDP 接受 `send`、`expect` 和 
 
 ## Agent 与主题资产
 
-Agent 命令默认关闭，支持 `upgrade`、`restart`、`re_report` 和 `check_update`。每台机器有独立 Token。
+Agent 命令默认关闭，支持 `upgrade`、`restart`、`re_report` 和仅限单机确认的 `uninstall`。检查更新由面板执行。每台机器有独立 Token。
 
 Agent 安装和更新需要访问 GitHub 下载服务；所选平台没有可用版本，或者网络不通，安装会失败。
 
@@ -269,7 +269,7 @@ For login rate limits behind a proxy, set `POLARIS_TRUSTED_PROXIES` to comma-sep
 
 HTTP monitors retain only `Accept` and `User-Agent` across origins, removing credentials and other custom headers. Cross-origin redirects that retain a request body, HTTPS downgrades and redirect URLs containing credentials are rejected. A POST converted to GET by 301, 302 or 303 can continue without its body. Configure the final URL directly when the target needs credentials or a body. Worker and Agent checks apply the same restrictions.
 
-Agent commands are disabled by default and accept `upgrade`, `restart`, `re_report` and `check_update`. Themes use schema 2 ZIP packages stored in the data directory. See the [theme guide](../../docs/themes.md#english) for installation, configuration and preview.
+Agent commands are disabled by default and accept `upgrade`, `restart`, `re_report` and single-machine `uninstall` with explicit confirmation. The console checks for updates. Themes use schema 2 ZIP packages stored in the data directory. See the [theme guide](../../docs/themes.md#english) for installation, configuration and preview.
 
 ### SQLite to PostgreSQL
 

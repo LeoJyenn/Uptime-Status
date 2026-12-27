@@ -1,5 +1,5 @@
 import { requestJson as request } from '../../api/client';
-import type { AgentCommandRecord, AgentDetailResponse, BatchCommandAction, BatchCommandResult, FleetAgent, FleetSummary } from './types';
+import type { AgentCommandAction, AgentCommandRecord, AgentDetailResponse, BatchCommandAction, BatchCommandResult, FleetAgent, FleetSummary } from './types';
 import type { AgentKeepalive, KeepaliveConfig } from './keepalive';
 import type { AgentConfigurationState, AgentRuntimeConfig } from '../../../../shared/agent-runtime-config';
 import {
@@ -111,10 +111,10 @@ export const agentsApi = {
   removeAgent: (id: string) =>
     request<{ ok: true }>(`/api/admin/agents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** Release checks run on the panel, not in the per-agent command queue. / 版本检查由面板执行，不进入单机指令队列。 */
-  issueCommand: (id: string, action: BatchCommandAction) =>
+  issueCommand: (id: string, action: AgentCommandAction) =>
     request<{ ok: true; id: string }>(`/api/admin/agents/${encodeURIComponent(id)}/commands`, {
       method: 'POST',
-      body: JSON.stringify({ action }),
+      body: JSON.stringify(action === 'uninstall' ? { action, confirmAgentId: id } : { action }),
     }),
   listCommands: (id: string, limit = 20, signal?: AbortSignal) =>
     request<{ commands: AgentCommandRecord[]; enabled: boolean; capability: string }>(

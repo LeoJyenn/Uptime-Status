@@ -10,22 +10,27 @@ import { latestAgentRelease } from './release';
 import { agentVersionState } from '../../../../../shared/agent-version';
 
 /** Supported parameterless Agent actions. / 支持的无参数 Agent 操作。 */
-export const COMMAND_ACTIONS = ['upgrade', 'restart', 're_report'] as const;
+export const COMMAND_ACTIONS = ['upgrade', 'restart', 're_report', 'uninstall'] as const;
 export type CommandAction = (typeof COMMAND_ACTIONS)[number];
 
 export function isCommandAction(value: unknown): value is CommandAction {
   return typeof value === 'string' && (COMMAND_ACTIONS as readonly string[]).includes(value);
 }
 
+export function isBatchCommandAction(value: unknown): boolean {
+  return isCommandAction(value) && value !== 'uninstall';
+}
+
 /** Use the Agent's announced capability rather than a release-version comparison. / 使用 Agent 声明的能力，而非比较发布版本。 */
 export const COMMAND_CAPABILITY = 'commands';
 
 /** Whether the agent announced command support; malformed capabilities mean no. / Agent 是否声明支持指令；能力字段损坏时视为不支持。 */
-export function supportsCommands(probeCapabilities: string | null | undefined): boolean {
+export function supportsCommands(probeCapabilities: string | null | undefined, action?: CommandAction): boolean {
   if (typeof probeCapabilities !== 'string') return false;
   try {
     const parsed: unknown = JSON.parse(probeCapabilities);
-    return Array.isArray(parsed) && parsed.includes(COMMAND_CAPABILITY);
+    return Array.isArray(parsed) && parsed.includes(COMMAND_CAPABILITY)
+      && (action !== 'uninstall' || parsed.includes('uninstall_v1'));
   } catch {
     return false;
   }
@@ -33,6 +38,8 @@ export function supportsCommands(probeCapabilities: string | null | undefined): 
 
 /** How long a queued command stays worth running before it expires. / 命令入队后直至过期的有效时长。 */
 const COMMAND_TTL_SEC = 900;
+// Allow two 120s idle polls, but never extend an uninstall lease past five minutes.
+const UNINSTALL_TTL_SEC = 300;
 /** Lease length, matching the probe queue's grace for a slow upload. / 租约时长，与探测队列的慢上传宽限时间一致。 */
 const COMMAND_LEASE_SEC = 120;
 /** Attempts before a command is abandoned. / 放弃命令之前的尝试次数。 */
@@ -53,22 +60,16 @@ export async function commandsEnabled(env: Env, fresh = false): Promise<boolean>
   return values['security.allowAgentCommands'] === true;
 }
 
-export type EnqueueError = 'commands_disabled' | 'unknown_action' | 'agent_not_found' | 'agent_unsupported' | 'agent_offline' | 'agent_update_unavailable' | 'agent_up_to_date';
+export type EnqueueError = 'commands_disabled' | 'unknown_action' | 'uninstall_confirmation_required' | 'agent_not_found' | 'agent_unsupported' | 'agent_offline' | 'agent_update_unavailable' | 'agent_up_to_date';
 
 export type EnqueueResult =
   | { ok: true; id: string }
   | { ok: false; error: EnqueueError };
 
-/** Queue a command only while the agent is online; an offline queue would fire as a surprise later. / 仅在线时入队；离线队列会在之后意外执行。 */
-export async function enqueueCommand(
-  env: Env,
-  agentId: string,
-  action: unknown,
-  issuedBy: string | null,
-  now: number,
-): Promise<EnqueueResult> {
-  if (!isCommandAction(action)) return { ok: false, error: 'unknown_action' };
-  if (!(await commandsEnabled(env))) return { ok: false, error: 'commands_disabled' };
+async function checkCommandTarget(env: Env, agentId: string, action: CommandAction, now: number): Promise<
+  { ok: true; version: string | null } | { ok: false; error: EnqueueError }
+> {
+  if (!(await commandsEnabled(env, action === 'uninstall'))) return { ok: false, error: 'commands_disabled' };
 
   const db = getDB(env);
   const agent = await db.queryOne<Agent & { version: string | null; reported_at: number | null; report_interval_secs: number | null; probe_capabilities: string | null }>(
@@ -84,12 +85,28 @@ export async function enqueueCommand(
   if (!agent) return { ok: false, error: 'agent_not_found' };
   // The agent's own announcement, not a version comparison - see COMMAND_CAPABILITY.
   // 使用 Agent 自行声明的能力，而非比较版本，参见 COMMAND_CAPABILITY。
-  if (!supportsCommands(agent.probe_capabilities)) return { ok: false, error: 'agent_unsupported' };
+  if (!supportsCommands(agent.probe_capabilities, action)) return { ok: false, error: 'agent_unsupported' };
 
   // Use the shared `agentIsOnline` so console and gate agree. / 复用 `agentIsOnline`，保证控制台和入口判断一致。
   const { agentIsOnline, agentStaleAfterSec } = await import('./liveness');
   const online = agentIsOnline(agent.reported_at, now, agentStaleAfterSec(agent.report_interval_secs));
   if (online !== true) return { ok: false, error: 'agent_offline' };
+  return { ok: true, version: agent.version };
+}
+
+/** Queue a command only while the agent is online; an offline queue would fire as a surprise later. / 仅在线时入队；离线队列会在之后意外执行。 */
+export async function enqueueCommand(
+  env: Env,
+  agentId: string,
+  action: unknown,
+  issuedBy: string | null,
+  now: number,
+  confirmAgentId?: unknown,
+): Promise<EnqueueResult> {
+  if (!isCommandAction(action)) return { ok: false, error: 'unknown_action' };
+  if (action === 'uninstall' && confirmAgentId !== agentId) return { ok: false, error: 'uninstall_confirmation_required' };
+  const agent = await checkCommandTarget(env, agentId, action, now);
+  if (!agent.ok) return agent;
 
   if (action === 'upgrade') {
     const mirror = await readSetting(env, 'site.githubMirror');
@@ -99,8 +116,11 @@ export async function enqueueCommand(
     if (state !== 'behind') return { ok: false, error: 'agent_up_to_date' };
   }
 
+  const db = getDB(env);
   const id = crypto.randomUUID();
-  await db.execute(commandsSQL[db.type].insert, [id, agentId, action, now, issuedBy]);
+  const inserted = await db.execute(commandsSQL[db.type].insert, [id, agentId, action, now, issuedBy]);
+  // D1 INSERT OR IGNORE can silently skip an action on a pre-migration database.
+  if (action === 'uninstall' && inserted.rowsAffected !== 1) throw new Error('uninstall_not_queued');
   return { ok: true, id };
 }
 
@@ -118,7 +138,7 @@ export async function enqueueCommands(
   issuedBy: string | null,
   now: number,
 ): Promise<BatchEnqueueResult[]> {
-  if (!isCommandAction(action)) return ids.map((id) => ({ id, ok: false, error: 'unknown_action' }));
+  if (!isBatchCommandAction(action)) return ids.map((id) => ({ id, ok: false, error: 'unknown_action' }));
   const results: BatchEnqueueResult[] = [];
   for (const id of ids) {
     const result = await enqueueCommand(env, id, action, issuedBy, now);
@@ -137,27 +157,25 @@ export async function pollCommands(env: Env, agent: Agent, now: number): Promise
   // Housekeeping first, so a command queued while this agent was away is expired
   // rather than delivered late.
   // 先清理过期命令，避免 Agent 离线期间入队的命令被延迟执行。
-  await db.execute(sql.expireStale, [agent.id, COMMAND_TTL_SEC, now]);
+  await db.execute(sql.expireStale, [agent.id, COMMAND_TTL_SEC, now, now - UNINSTALL_TTL_SEC]);
 
-  const rows = await db.query<{ id: string; action: string }>(
-    sql.pollable,
-    db.type === 'postgres'
-      ? [agent.id, MAX_ATTEMPTS, COMMAND_TTL_SEC, now, now, MAX_PER_POLL]
-      : [agent.id, MAX_ATTEMPTS, COMMAND_TTL_SEC, now, now, MAX_PER_POLL],
+  const rows = await db.query<{ id: string; action: string; queued_at: number | string }>(
+    sql.pollable, [agent.id, MAX_ATTEMPTS, COMMAND_TTL_SEC, now, now, MAX_PER_POLL],
   );
 
+  // Recheck at delivery in case the switch, capabilities or liveness changed since confirmation.
+  const canUninstall = rows.some(row => row.action === 'uninstall')
+    && (await checkCommandTarget(env, agent.id, 'uninstall', now)).ok;
   const out: AgentCommand[] = [];
   for (const row of rows) {
-    if (!isCommandAction(row.action)) {
-      // Unknown action from a newer build: expire it instead of returning a permanent no-op. / 更新版本写入的未知动作：使其过期，而不是永久空操作。
-      await db.execute(
-        db.type === 'postgres' ? "UPDATE agent_commands SET state='expired' WHERE id=$1" : "UPDATE agent_commands SET state='expired' WHERE id=?",
-        [row.id],
-      );
+    const leaseUntil = row.action === 'uninstall'
+      ? Math.min(now + COMMAND_LEASE_SEC, Number(row.queued_at) + UNINSTALL_TTL_SEC)
+      : now + COMMAND_LEASE_SEC;
+    if (!isCommandAction(row.action) || (row.action === 'uninstall' && (!canUninstall || !(leaseUntil > now)))) {
+      await db.execute(sql.expireUnclaimed, [row.id, now]);
       continue;
     }
     const leaseToken = randomToken();
-    const leaseUntil = now + COMMAND_LEASE_SEC;
     const claimed = await db.execute(
       sql.claim,
       [leaseToken, leaseUntil, row.id, MAX_ATTEMPTS, now],
@@ -194,7 +212,7 @@ export async function submitCommandResult(
 
   const db = getDB(env);
   const sql = commandsSQL[db.type];
-  const row = await db.queryOne<{ agent_id: string; state: string; lease_token: string | null; lease_until: number | null }>(
+  const row = await db.queryOne<{ agent_id: string; action: string; state: string; lease_token: string | null; lease_until: number | null }>(
     sql.get,
     [id],
   );
@@ -206,6 +224,7 @@ export async function submitCommandResult(
 
   if (row.state === 'completed') return 'duplicate';
   if (row.state !== 'leased' || row.lease_token !== leaseToken || row.lease_until === null || row.lease_until < now) return 'stale';
+  if (row.action === 'uninstall' && !(Number(row.lease_until) > now)) return 'stale';
 
   const message = typeof body.message === 'string' ? body.message.slice(0, 512) : '';
   const done = await db.execute(sql.complete, [body.ok ? 1 : 0, message, now, id, leaseToken, now]);

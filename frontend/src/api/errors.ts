@@ -57,6 +57,7 @@ const ERROR_KEYS: Record<string, string> = {
   group_members_assigned: 'admin.groups.memberAssigned',
   invalid_json: 'error.invalidRequest', invalid_request: 'error.invalidRequest',
   unknown_action: 'admin.agents.commandUnknown', commands_disabled: 'admin.agents.commandDisabled',
+  uninstall_confirmation_required: 'admin.agents.commandUninstallConfirmationRequired',
   agent_unsupported: 'admin.agents.commandUnsupported', agent_offline: 'admin.agents.commandOffline', agent_not_found: 'admin.agents.commandNotFound',
   agent_update_unavailable: 'admin.agents.updateCheckFailed', agent_up_to_date: 'admin.agents.versionCurrent',
   theme_not_found: 'error.notFound', theme_version_not_found: 'error.notFound',

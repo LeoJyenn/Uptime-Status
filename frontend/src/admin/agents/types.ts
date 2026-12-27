@@ -87,6 +87,7 @@ export interface FleetAgent extends AgentTelemetryExtension {
 }
 
 export type BatchCommandAction = 're_report' | 'upgrade' | 'restart';
+export type AgentCommandAction = BatchCommandAction | 'uninstall';
 
 export interface BatchCommandResult {
   id: string;
@@ -155,7 +156,7 @@ export interface FleetSummary {
 export interface AgentCommandRecord {
   id: string;
   agent_id: string;
-  action: 'upgrade' | 'restart' | 're_report' | 'check_update';
+  action: AgentCommandAction | 'check_update';
   queued_at: number;
   state: 'pending' | 'leased' | 'completed' | 'expired';
   attempts: number;

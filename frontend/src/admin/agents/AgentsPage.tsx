@@ -7,6 +7,7 @@ import { loadTone, percentOf } from '@/lib/resource-metrics';
 import { usePanelLayout } from '../settings/panel-layouts-api';
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'framer-motion';
 import { NAV_TRANSITION, FEEDBACK_TRANSITION } from '@/lib/motion';
+import { MachineSearch } from '@/components/ui/MachineSearch';
 import { Modal, Dropdown, Select } from '@/components/ui/MotionOverlays';
 import { useApiErrorMessage } from '@/api/useApiErrorMessage';
 import {
@@ -149,6 +150,7 @@ function AgentFleetPage() {
   const summary = fleet.data?.summary ?? null;
   const error = fleet.error ? apiErrorMessage(fleet.error) : '';
   const [query, setQuery] = useState('');
+  const resetSearch = useRef<(() => void) | null>(null);
   const [stateFilter, setStateFilter] = useState<string | null>(null);
   const [regionFilter, setRegionFilter] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<AgentSortKey>('default');
@@ -460,27 +462,30 @@ function AgentFleetPage() {
           every list page in this console already uses.
           工具栏左侧为筛选、右侧为页面主要操作，与控制台其他列表页一致。 */}
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--polaris-line)] p-3">
-        <Input
-          size="sm"
-          className="w-full text-tiny sm:w-64 [&_input]:text-tiny"
-          placeholder={t('search')}
-          value={query}
-          onValueChange={setQuery}
-          startContent={<Search className="shrink-0 text-default-400" size={15} />}
-          endContent={
-            query ? (
-              <button
-                type="button"
-                aria-label={adminT('action.cancel')}
-                onClick={() => setQuery('')}
-                className="text-default-400 transition-colors hover:text-foreground"
-              >
-                <X size={15} />
-              </button>
-            ) : null
-          }
-          isClearable={false}
-        />
+        <MachineSearch query={query} onCommit={setQuery} resetRef={resetSearch}>
+          {(input, clear) => (
+            <Input
+              {...input}
+              size="sm"
+              className="w-full text-tiny sm:w-64 [&_input]:text-tiny"
+              placeholder={t('search')}
+              startContent={<Search className="shrink-0 text-default-400" size={15} />}
+              endContent={
+                input.value ? (
+                  <button
+                    type="button"
+                    aria-label={adminT('action.cancel')}
+                    onClick={clear}
+                    className="text-default-400 transition-colors hover:text-foreground"
+                  >
+                    <X size={15} />
+                  </button>
+                ) : null
+              }
+              isClearable={false}
+            />
+          )}
+        </MachineSearch>
 
         <Select
           items={[
@@ -519,6 +524,7 @@ function AgentFleetPage() {
             size="sm"
             variant="light"
             onPress={() => {
+              resetSearch.current?.();
               setQuery('');
               setStateFilter(null);
               setRegionFilter(null);

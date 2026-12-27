@@ -63,6 +63,7 @@ const EXPECTED_PG_MIGRATIONS = [
   '0052_agent_sort_order_latency_expected.postgres.sql',
   '0053_bark_notification.postgres.sql',
   '0054_agent_keepalive.postgres.sql',
+  '0055_agent_uninstall.postgres.sql',
 ] as const;
 
 export interface MigrateProbeResult {

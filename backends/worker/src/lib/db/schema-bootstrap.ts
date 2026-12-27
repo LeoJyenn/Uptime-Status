@@ -745,4 +745,17 @@ export const BOOTSTRAP_FILES: readonly BootstrapFile[] = [
       "CREATE TABLE IF NOT EXISTS agent_keepalive (\n  agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,\n  reported_json TEXT NOT NULL,\n  reported_at INTEGER NOT NULL,\n  desired_json TEXT,\n  desired_revision TEXT,\n  issued_at INTEGER\n)",
     ],
   },
+  {
+    name: "0075_agent_uninstall.sql",
+    statements: [
+      "CREATE TABLE agent_commands_new (\n  id             TEXT PRIMARY KEY,\n  agent_id       TEXT NOT NULL,\n  action         TEXT NOT NULL CHECK (action IN ('upgrade', 'restart', 're_report', 'check_update', 'uninstall')),\n  queued_at      INTEGER NOT NULL,\n  state          TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'leased', 'completed', 'expired')),\n  lease_token    TEXT,\n  lease_until    INTEGER,\n  attempts       INTEGER NOT NULL DEFAULT 0,\n  ok             INTEGER,\n  message        TEXT,\n  completed_at   INTEGER,\n  issued_by      TEXT\n)",
+      "INSERT INTO agent_commands_new\n  (rowid, id, agent_id, action, queued_at, state, lease_token, lease_until, attempts, ok, message, completed_at, issued_by)\nSELECT rowid, id, agent_id, action, queued_at, state, lease_token, lease_until, attempts, ok, message, completed_at, issued_by\nFROM agent_commands",
+      "DROP TABLE agent_commands",
+      "ALTER TABLE agent_commands_new RENAME TO agent_commands",
+      "CREATE INDEX IF NOT EXISTS idx_agent_commands_poll\n  ON agent_commands(agent_id, state, queued_at)",
+      "CREATE INDEX IF NOT EXISTS idx_agent_commands_recent\n  ON agent_commands(agent_id, queued_at DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_agent_commands_active ON agent_commands(agent_id, queued_at) WHERE state IN ('pending', 'leased')",
+      "CREATE INDEX IF NOT EXISTS idx_agent_commands_terminal ON agent_commands(queued_at) WHERE state IN ('completed', 'expired')",
+    ],
+  },
 ];

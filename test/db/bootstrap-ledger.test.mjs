@@ -76,15 +76,36 @@ try {
   assert.equal(cold.calls.batches, 0, 'an existing database must not attempt completed migrations');
   assert.ok(cold.calls.reads <= 2, 'cold checks must not grow with migration count');
 
+  const insertAction = (db, action) => db.prepare('INSERT INTO agent_commands(id,agent_id,action,queued_at) VALUES(?,?,?,100)').bind(action, 'host', action).run();
+  await insertAction(empty, 'uninstall');
   const upgrade = await mf.getD1Database('UPGRADE');
-  await seed(upgrade, plan.slice(0, -1));
+  const split = plan.findIndex(file => file.name === '0075_agent_uninstall.sql');
+  assert.ok(split > 0);
+  await seed(upgrade, plan.slice(0, split));
   await upgrade.prepare('CREATE TABLE fixture_data (value TEXT)').run();
   await upgrade.prepare("INSERT INTO fixture_data VALUES ('preserved')").run();
+  await assert.rejects(insertAction(upgrade, 'uninstall'), /CHECK constraint failed/i);
+  await upgrade.prepare(`INSERT INTO agent_commands
+    (rowid,id,agent_id,action,queued_at,state,lease_token,lease_until,attempts,ok,message,completed_at,issued_by) VALUES
+    (2,'a','host','upgrade',1,'pending',NULL,NULL,0,NULL,NULL,NULL,NULL),
+    (5,'b','host','restart',2,'leased','lease',90,2,NULL,NULL,NULL,'admin'),
+    (8,'c','other','check_update',3,'completed',NULL,NULL,1,1,'已完成',4,'admin'),
+    (9,'d','host','re_report',5,'expired',NULL,NULL,3,0,'timeout',6,'admin')`).run();
+  const rows = async () => (await upgrade.prepare('SELECT rowid, * FROM agent_commands ORDER BY rowid').all()).results;
+  const indexes = async () => (await upgrade.prepare("SELECT name,sql FROM sqlite_schema WHERE type='index' AND tbl_name='agent_commands' ORDER BY name").all()).results;
+  const beforeRows = await rows();
+  const beforeIndexes = await indexes();
   const upgrading = track(upgrade);
-  assert.deepEqual(await bootstrapSchema(upgrading.env), { created: true, applied: [plan.at(-1).name] });
-  assert.equal(upgrading.calls.batches, 1);
+  const pending = plan.slice(split).map(file => file.name);
+  assert.deepEqual(await bootstrapSchema(upgrading.env), { created: true, applied: pending });
+  assert.equal(upgrading.calls.batches, pending.length);
   assert.deepEqual(await names(upgrade), plan.map(file => file.name));
   assert.equal((await upgrade.prepare('SELECT value FROM fixture_data').first()).value, 'preserved');
+  assert.deepEqual(await rows(), beforeRows);
+  assert.deepEqual(await indexes(), beforeIndexes);
+  for (const action of ['upgrade', 'restart', 're_report', 'check_update', 'uninstall']) await insertAction(upgrade, action);
+  await assert.rejects(insertAction(upgrade, 'uninstall '), /CHECK constraint failed/i);
+  await assert.rejects(upgrade.prepare("UPDATE agent_commands SET state='invalid' WHERE id='uninstall'").run(), /CHECK constraint failed/i);
 
   const race = await mf.getD1Database('RACE');
   await seed(race, plan.slice(0, -1));

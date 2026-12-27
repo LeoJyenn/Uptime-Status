@@ -28,7 +28,11 @@ const d1 = {
 
   /** Expire stale commands on each poll so old work cannot fire days later. / 每次轮询清理过期命令，避免旧任务数天后执行。 */
   expireStale: `UPDATE agent_commands SET state = 'expired'
-     WHERE agent_id = ? AND state IN ('pending', 'leased') AND queued_at + ? < ?`,
+     WHERE agent_id = ? AND state IN ('pending', 'leased')
+       AND (queued_at + ? < ? OR (action = 'uninstall' AND queued_at <= ?))`,
+
+  expireUnclaimed: `UPDATE agent_commands SET state = 'expired'
+     WHERE id = ? AND (state = 'pending' OR (state = 'leased' AND lease_until <= ?))`,
 
   /** Record an outcome guarded by the lease token, so stale results cannot overwrite. / 按租约令牌记录结果，避免过期结果覆盖。 */
   complete: `UPDATE agent_commands
@@ -68,7 +72,10 @@ const postgres: CommandsSQL = {
        SET state = 'leased', lease_token = $1, lease_until = $2, attempts = attempts + 1
      WHERE id = $3 AND attempts < $4 AND (state = 'pending' OR (state = 'leased' AND lease_until <= $5))`,
   expireStale: `UPDATE agent_commands SET state = 'expired'
-     WHERE agent_id = $1 AND state IN ('pending', 'leased') AND queued_at + $2 < $3`,
+     WHERE agent_id = $1 AND state IN ('pending', 'leased')
+       AND (queued_at + $2 < $3 OR (action = 'uninstall' AND queued_at <= $4))`,
+  expireUnclaimed: `UPDATE agent_commands SET state = 'expired'
+     WHERE id = $1 AND (state = 'pending' OR (state = 'leased' AND lease_until <= $2))`,
   complete: `UPDATE agent_commands
        SET state = 'completed', ok = $1, message = $2, completed_at = $3, lease_token = NULL, lease_until = NULL
      WHERE id = $4 AND lease_token = $5 AND state = 'leased' AND lease_until >= $6`,

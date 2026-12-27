@@ -39,7 +39,7 @@ async function checkAsync(name: string, fn: () => Promise<void>): Promise<void> 
 // 白名单 / Whitelist
 
 check('the whitelist contains only remote execution actions', () => {
-  assert.deepEqual([...COMMAND_ACTIONS], ['upgrade', 'restart', 're_report']);
+  assert.deepEqual([...COMMAND_ACTIONS], ['upgrade', 'restart', 're_report', 'uninstall']);
 });
 
 check('only whitelisted actions are accepted', () => {
@@ -158,6 +158,12 @@ await checkAsync('a batch refuses an unknown action for every id', async () => {
   ]);
 });
 
+await checkAsync('uninstall and legacy check_update cannot enter the batch queue, even for one id', async () => {
+  for (const action of ['uninstall', 'check_update']) {
+    assert.deepEqual(await enqueueCommands(failingEnv, ['a'], action, null, 0), [{ id: 'a', ok: false, error: 'unknown_action' }]);
+  }
+});
+
 // -------------------------------------------------------------- sql parity
 // SQL 一致性 / SQL parity
 
@@ -166,13 +172,20 @@ check('historical command rows remain readable in both SQL dialects', () => {
   const pg = readSource('database/schema/postgres/0011_agent_check_update.postgres.sql');
   for (const sql of [sqlite, pg]) {
     assert.match(sql, /CHECK \(action IN \([^)]*'check_update'\)/);
-    for (const action of COMMAND_ACTIONS) assert.ok(sql.includes(`'${action}'`), `${action} missing`);
+    for (const action of ['upgrade', 'restart', 're_report']) assert.ok(sql.includes(`'${action}'`), `${action} missing`);
   }
   // SQLite cannot amend a CHECK, so the table is rebuilt; Postgres drops and re-adds.
   // SQLite 无法修改 CHECK，因此重建表；Postgres 删除并重新添加约束。
   assert.match(sqlite, /CREATE TABLE agent_commands_new[\s\S]*INSERT INTO agent_commands_new[\s\S]*DROP TABLE agent_commands[\s\S]*RENAME TO agent_commands/);
   assert.match(pg, /DROP CONSTRAINT[\s\S]*ADD CONSTRAINT/);
   assert.match(sqlite, /CREATE INDEX IF NOT EXISTS idx_agent_commands_poll/);
+});
+
+check('both updated constraints accept the whitelist and historical check_update rows', () => {
+  for (const path of ['database/schema/d1/0075_agent_uninstall.sql', 'database/schema/postgres/0055_agent_uninstall.postgres.sql']) {
+    const constraint = /CHECK \(action IN \(([^)]+)\)/.exec(readSource(path))?.[1] ?? '';
+    for (const action of [...COMMAND_ACTIONS, 'check_update']) assert.ok(constraint.includes(`'${action}'`), `${action} missing`);
+  }
 });
 
 check('every backend defines the same command statements', () => {

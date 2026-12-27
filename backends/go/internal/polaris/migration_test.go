@@ -13,6 +13,45 @@ import (
 	"time"
 )
 
+// Commands are JSON documents in both Go stores, not Worker agent_commands rows.
+func TestMigrationCommandDocuments(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(ctx, t.TempDir()+"/commands.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	want := map[string]string{}
+	for _, action := range []string{"upgrade", "restart", "re_report", "check_update", "uninstall"} {
+		row := Object{"id": action, "agent_id": "host", "action": action, "state": "leased", "lease_token": "lease", "attempts": 2}
+		if err := store.put(ctx, "command", action, row); err != nil {
+			t.Fatal(err)
+		}
+		want[action] = encode(row)
+	}
+	tables, err := store.snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range tables {
+		if table.name != "polaris_documents" {
+			continue
+		}
+		for _, row := range table.rows {
+			if row[0] == "command" {
+				id := row[1].(string)
+				if row[2] != want[id] {
+					t.Fatalf("command %s changed in migration snapshot", id)
+				}
+				delete(want, id)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("missing commands in migration snapshot: %v", want)
+	}
+}
+
 func TestPostgresMigrationAndRuntime(t *testing.T) {
 	base := os.Getenv("POLARIS_TEST_POSTGRES_URL")
 	if base == "" {

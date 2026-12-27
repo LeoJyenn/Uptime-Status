@@ -1,6 +1,7 @@
 import { usePresentationView } from '@/components/context/PresentationViewContext';
 import { CustomLayoutBlock } from '@/components/layout/CustomLayoutBlocks';
 import { LayoutBlockWrapper } from '@/components/layout/LayoutBlockWrapper';
+import { MachineSearch } from '@/components/ui/MachineSearch';
 import { Segmented } from '@/components/ui/Segmented';
 import { usePreviewInteraction } from '@/config/preview-draft';
 import { useLocale } from '@/i18n/IntlProvider';
@@ -15,7 +16,7 @@ import { useReducedMotion } from '@/lib/useReducedMotion';
 import clsx from 'clsx';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, GitCompareArrows, Search, Server, SlidersHorizontal, Star, X } from 'lucide-react';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 import { useMediaQuery } from 'usehooks-ts';
 import type { PublicServer } from '../../../../shared/public-servers';
@@ -52,6 +53,11 @@ export function ServerList(props: ListProps) {
   const hasRegion = servers.some(server => countryCode(server.region) !== null);
   const regions = useMemo(() => hasRegion ? [...new Set(servers.map(regionKey))].sort((a, b) => (a === NO_REGION ? 1 : 0) - (b === NO_REGION ? 1 : 0) || countryName(a, locale).localeCompare(countryName(b, locale), locale)) : [], [servers, hasRegion, locale]);
   const overviewServers = useMemo(() => selectServers(servers, { ...filters, region: '' }, locale), [servers, filters, locale]);
+  const resetSearch = useRef<(() => void) | null>(null);
+  const clearFilters = () => {
+    resetSearch.current?.();
+    props.clear();
+  };
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const groups = useMemo(() => [...new Map(servers.filter(server => server.group).map(server => [server.group!.id, server.group!])).values()], [servers]);
   const tags = useMemo(() => [...new Map(servers.flatMap(server => server.tags.map(tag => [tag.id, tag] as const))).values()], [servers]);
@@ -170,10 +176,10 @@ export function ServerList(props: ListProps) {
           hoveredBlockId={preview.hoveredBlockId}
           onSelectBlock={preview.selectBlock}
         >
-          <Toolbar {...props} groups={groups} tags={tags} counts={counts} regions={regions} hasRegion={hasRegion} />
+          <Toolbar {...props} resetSearch={resetSearch} groups={groups} tags={tags} counts={counts} regions={regions} hasRegion={hasRegion} />
           <p className="server-results flex items-center gap-2 text-[12px] text-[var(--polaris-ink-3)]" aria-live="polite">
             <span className="polaris-num">{t('resultCount', { n: visible.length, total: servers.length })}</span>
-            {filtered ? <button type="button" onClick={props.clear} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--polaris-ink-2)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)]">{t('clearFilters')}<X size={12} /></button> : null}
+            {filtered ? <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--polaris-ink-2)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)]">{t('clearFilters')}<X size={12} /></button> : null}
             <span className="ml-auto hidden items-center gap-1.5 sm:flex"><kbd className="polaris-kbd">?</kbd>{t('shortcuts')}</span>
           </p>
         </LayoutBlockWrapper>
@@ -212,7 +218,7 @@ export function ServerList(props: ListProps) {
         >
           {!servers.length ? <Empty title={t('empty')} hint={t('emptyHint')} />
             : view === 'map' && hasRegion && visible.length > 0 ? <MapView servers={overviewServers} region={filters.region} onRegion={code => change('region', code)} href={id => href(id)} now={props.now} />
-            : !visible.length ? <Empty title={t('noMatches')} hint={t('noMatchesHint')} action={<button type="button" className="server-button" onClick={props.clear}>{t('clearFilters')}</button>} />
+            : !visible.length ? <Empty title={t('noMatches')} hint={t('noMatchesHint')} action={<button type="button" className="server-button" onClick={clearFilters}>{t('clearFilters')}</button>} />
             : table ? <ServerTable sections={tableSections} hrefOf={id => href(id)} samplesOf={id => props.live[id]} pins={pins} selection={selection} sort={filters.sort} onSort={(sort: ServerSort) => change('sort', sort === 'default' ? '' : sort)} {...common} />
             : <div className="flex flex-col gap-7">
               {pinned.length ? <Section icon={<Star size={14} className="fill-amber-400 text-amber-500" />} label={t('pinned')} count={pinned.length}>{cards(pinned)}</Section> : null}
@@ -265,7 +271,8 @@ export function ServerList(props: ListProps) {
   );
 }
 
-function Toolbar({ servers, filters, view, change, searchRef, groups, tags, counts, regions, hasRegion }: ListProps & {
+function Toolbar({ servers, filters, view, change, searchRef, resetSearch, groups, tags, counts, regions, hasRegion }: ListProps & {
+  resetSearch: React.Ref<() => void>;
   groups: Array<{ id: string; name: string }>; tags: Array<{ id: string; name: string; color: string }>; counts: Record<string, number>; regions: string[]; hasRegion: boolean;
 }) {
   const { locale } = useLocale();
@@ -279,9 +286,13 @@ function Toolbar({ servers, filters, view, change, searchRef, groups, tags, coun
         <div className="server-search-row">
           <label className="server-search flex h-8 w-full min-w-0 items-center gap-2 rounded-lg border border-[var(--polaris-line-strong)] bg-[var(--polaris-card)] px-2.5 shadow-[0_1px_1px_rgb(0_0_0/0.03)] transition-shadow focus-within:border-[var(--polaris-field-focus)] focus-within:shadow-[0_0_0_3px_var(--polaris-ring)] sm:w-60">
             <Search size={14} className="shrink-0 text-[var(--polaris-ink-4)]" aria-hidden="true" />
-            <input ref={searchRef} type="search" value={filters.query} onChange={event => change('q', event.target.value)} placeholder={t('searchMachines')} aria-label={t('searchMachines')}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--polaris-ink)] outline-none placeholder:text-[var(--polaris-ink-4)] [&::-webkit-search-cancel-button]:hidden" />
-            {filters.query ? <button type="button" aria-label={t('clearSearch')} onClick={() => { change('q', ''); searchRef.current?.focus(); }} className="text-[var(--polaris-ink-4)] transition-colors hover:text-[var(--polaris-ink)]"><X size={14} /></button> : <kbd className="polaris-kbd hidden sm:inline-flex">/</kbd>}
+            <MachineSearch query={filters.query} onCommit={value => change('q', value)} resetRef={resetSearch}>
+              {(input, clear) => <>
+                <input {...input} ref={searchRef} type="search" placeholder={t('searchMachines')} aria-label={t('searchMachines')}
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--polaris-ink)] outline-none placeholder:text-[var(--polaris-ink-4)] [&::-webkit-search-cancel-button]:hidden" />
+                {input.value ? <button type="button" aria-label={t('clearSearch')} onClick={() => { clear(); searchRef.current?.focus(); }} className="text-[var(--polaris-ink-4)] transition-colors hover:text-[var(--polaris-ink)]"><X size={14} /></button> : <kbd className="polaris-kbd hidden sm:inline-flex">/</kbd>}
+              </>}
+            </MachineSearch>
           </label>
           <button type="button" className={clsx('server-mobile-filter-toggle', filtersOpen && 'is-active')} aria-label={t('filtersAndSort')} title={t('filtersAndSort')} aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(open => !open)}>
             <SlidersHorizontal size={18} aria-hidden="true" />{filterCount ? <span className="polaris-num">{filterCount}</span> : null}

@@ -70,10 +70,26 @@ try {
 
   await testDataMigration(url);
 
+  const commandMigration = '0055_agent_uninstall.postgres.sql';
+  const commandSnapshot = async () => ({
+    rows: await db.query("SELECT * FROM agent_commands WHERE id='legacy-check'"),
+    indexes: await db.query("SELECT indexname,indexdef FROM pg_indexes WHERE schemaname=current_schema() AND tablename='agent_commands' ORDER BY indexname"),
+  });
+  let beforeCommands;
   for (const migration of readdirSync('database/schema/postgres').filter((file) => file.endsWith('.postgres.sql')).sort()) {
+    if (migration === commandMigration) {
+      await db.execute(`INSERT INTO agent_commands(id,agent_id,action,queued_at,state,lease_token,lease_until,attempts,issued_by)
+        VALUES('legacy-check','host','check_update',1,'leased','lease',90,2,'admin')`);
+      beforeCommands = await commandSnapshot();
+    }
     await db.execute(readFileSync(`database/schema/postgres/${migration}`, 'utf8'));
     await db.execute('INSERT INTO schema_migrations (name, applied_at) VALUES ($1, $2)', [migration, Math.floor(Date.now() / 1000)]);
+    if (migration === commandMigration) assert.deepEqual(await commandSnapshot(), beforeCommands);
   }
+  assert.ok(beforeCommands, 'missing PostgreSQL action migration');
+  await db.execute("INSERT INTO agent_commands(id,agent_id,action,queued_at) VALUES('new-command','host','uninstall',2)");
+  await assert.rejects(db.execute("UPDATE agent_commands SET action='uninstall ' WHERE id='new-command'"), /agent_commands_action_check/);
+  await db.execute("DELETE FROM agent_commands WHERE id IN ('legacy-check','new-command')");
   const schemaProbe = await probeSchema({ DATABASE_TYPE: 'postgres', DATABASE_URL: url }, db);
   assert.equal(schemaProbe.ok, true, `full schema probe: ${schemaProbe.missing.join(', ')}`);
   await testPostgresProbeCapabilities(db, url);
@@ -114,7 +130,7 @@ try {
 
   /* 移除迁移记录，验证即使表仍存在也会拒绝结构检查。
    * Remove a migration record to check rejection even when its tables still exist. */
-  const missingMigrations = ['0013_usage_daily.postgres.sql', '0034_subscriptions.postgres.sql'];
+  const missingMigrations = ['0013_usage_daily.postgres.sql', '0034_subscriptions.postgres.sql', commandMigration];
   for (const name of missingMigrations) await db.execute('DELETE FROM schema_migrations WHERE name = $1', [name]);
   resetSchemaGuardCache();
   const behind = await guard();

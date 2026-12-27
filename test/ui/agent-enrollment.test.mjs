@@ -62,7 +62,7 @@ function fixture(component = 'AddAgentPanel') {
     return translations.get(namespace);
   };
   const taxonomy = { enabled: true, groups: [{ id: 'g1', name: 'Fleet', weight: 0, count: 0 }], tags: [{ id: 't1', name: 'Edge', color: '#123456', count: 0 }], error: null, load: async () => {} };
-  const commandState = { history: null, error: null, refreshing: false, refresh() {} };
+  const commandState = { history: null, error: null, refreshing: false, refresh() {}, setHistory() {}, setError() {}, notices: [] };
   const updateState = { checking: false, check: async () => requests.push('check-update') };
   const detailState = { active_host_monitor_count: 2 };
   const window = { location: { origin: 'http://preview.test' }, setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} };
@@ -108,6 +108,17 @@ function fixture(component = 'AddAgentPanel') {
     '../settings/presentation-api': { usePresentation: () => ({ data: { config: { agentEnabled: true } } }), updatePresentation: async () => {} },
     'react-router': { useNavigate: () => () => {}, useSearchParams: () => [new URLSearchParams(), () => {}] },
   };
+  if (component === 'AgentCommandsDialog') {
+    // Exercise the real single-agent request serializer, never the network.
+    modules['./api'] = load('frontend/src/admin/agents/api.ts', {
+      '../../api/client': { requestJson: async (url, options) => {
+        if (!options.method) return { enabled: true, commands: [] };
+        requests.push({ url, method: options.method, body: JSON.parse(options.body) });
+        return { ok: true, id: 'queued' };
+      } },
+    });
+    modules['@/components/ui/ToastHost'].toast.success = message => commandState.notices.push(message);
+  }
   const Component = load(`frontend/src/admin/agents/${component === 'TaxonomyFields' ? 'Taxonomy' : component}.tsx`, modules, window)[component];
   const props = { open: true, onClose: () => { props.open = false; closes++; }, onCreated: async () => {} };
   if (component === 'AgentCommandsDialog') Object.assign(props, { agent: { id: 'fixture', name: 'Fixture', capabilities: [], active: true, online: false, version_state: 'behind' }, onUpdated() {}, onCommandsLoaded() {} });
@@ -163,12 +174,16 @@ test('Agent commands preserve release lookup during loading, offline and disable
       return findAll(grid, node => node.type === 'Button');
     };
     let rows = buttons();
-    assert.equal(rows.length, 4);
+    assert.equal(rows.length, 5);
     for (const row of rows) {
-      assert.equal(row.props.className, 'h-11 w-full justify-start');
-      assert.equal(row.props.variant, 'bordered');
+      assert.match(row.props.className, /min-h-11/);
+      assert.match(row.props.className, /whitespace-normal/);
       assert.equal(row.props.isLoading, undefined);
     }
+    assert.ok(rows.slice(0, 4).every(row => row.props.variant === 'bordered'));
+    assert.equal(text(rows[4]), 'admin.agents.command_uninstall');
+    assert.equal(rows[4].props.color, 'danger');
+    assert.match(rows[4].props.className, /col-span-2/);
     assert.equal(rows[0].props.isDisabled, false);
     assert.ok(rows.slice(1).every(row => row.props.isDisabled));
     await rows[0].props.onPress();
@@ -181,10 +196,89 @@ test('Agent commands preserve release lookup during loading, offline and disable
     f.props.agent.capabilities = ['commands'];
     assert.ok(buttons().slice(1).every(row => row.props.isDisabled));
     f.props.agent.online = true;
+    assert.ok(buttons().slice(0, 4).every(row => !row.props.isDisabled));
+    assert.equal(buttons()[4].props.isDisabled, true);
+    assert.ok(find(f.render(), 'p', 'admin.agents.commandUninstallUnsupported'));
+    f.props.agent.capabilities.push('uninstall_v1');
+    assert.equal(find(f.render(), 'p', 'admin.agents.commandUninstallUnsupported'), undefined);
     assert.ok(buttons().every(row => !row.props.isDisabled));
     f.updateState.checking = true;
     assert.equal(buttons()[0].props.startContent.type, 'Loader2');
     assert.equal(buttons()[0].props.isDisabled, true);
+  } finally { f.dispose(); }
+});
+
+test('uninstall requires current permissions and a second confirmation for the same machine', async () => {
+  const f = fixture('AgentCommandsDialog');
+  try {
+    const agent = f.props.agent;
+    Object.assign(agent, { id: 'node/01', name: '机器 01', online: true, capabilities: ['commands', 'uninstall_v1'] });
+    const state = f.commandState;
+    state.history = { enabled: true, commands: [] };
+    const button = () => find(f.render(), 'Button', 'admin.agents.command_uninstall');
+    const modal = () => find(f.render(), 'Modal');
+    const confirm = () => find(modal(), 'Button', 'admin.agents.commandUninstallConfirm');
+    assert.equal(button().props.isDisabled, false);
+    button().props.onPress();
+    assert.equal(modal().props.isOpen, true);
+    assert.match(text(modal()), /机器 01/);
+    assert.ok(find(modal(), 'p', 'admin.agents.commandUninstallWarning'));
+    assert.ok(find(modal(), 'p', 'admin.agents.commandUninstallReceipt'));
+    const cancel = find(modal(), 'Button', 'admin.action.cancel');
+    assert.equal(cancel.props.autoFocus, true);
+    cancel.props.onPress();
+    assert.equal(modal().props.isOpen, false);
+    assert.deepEqual(f.requests, []);
+
+    button().props.onPress();
+    for (const [target, key, value] of [
+      [state.history, 'enabled', false], [state, 'error', new Error('read failed')],
+      [agent, 'active', false], [agent, 'online', false], [agent, 'online', null],
+      [agent, 'capabilities', ['commands']], [agent, 'capabilities', ['uninstall_v1']],
+    ]) {
+      const original = target[key];
+      target[key] = value;
+      assert.equal(button().props.isDisabled, true, key);
+      assert.equal(confirm().props.isDisabled, true, key);
+      confirm().props.onPress();
+      assert.deepEqual(f.requests, []);
+      target[key] = original;
+    }
+    agent.id = 'node/02';
+    assert.equal(modal().props.isOpen, false);
+    button().props.onPress();
+    assert.deepEqual(f.requests, []);
+    const submit = confirm();
+    assert.equal(submit.props.color, 'danger');
+    assert.equal(submit.props.isDisabled, false);
+    submit.props.onPress();
+    submit.props.onPress();
+    await settle();
+    assert.equal(modal().props.isOpen, false);
+    assert.deepEqual(f.requests, [{ url: '/api/admin/agents/node%2F02/commands', method: 'POST', body: { action: 'uninstall', confirmAgentId: 'node/02' } }]);
+    assert.deepEqual(state.notices, ['admin.agents.commandQueued']);
+    find(f.render(), 'Button', 'admin.agents.commandRestart').props.onPress();
+    await settle();
+    assert.deepEqual(f.requests[1].body, { action: 'restart' });
+  } finally { f.dispose(); }
+});
+
+test('only a positive uninstall receipt shows acceptance rather than completed success', () => {
+  const f = fixture('AgentCommandsDialog');
+  try {
+    Object.assign(f.props.agent, { online: true, capabilities: ['commands', 'uninstall_v1'] });
+    for (const [action, state, ok, key] of [
+      ['uninstall', 'pending', null, 'commandQueued'], ['uninstall', 'leased', null, 'commandPending'],
+      ['uninstall', 'completed', 0, 'commandFailed'], ['uninstall', 'expired', null, 'commandExpired'],
+      ['uninstall', 'completed', 1, 'commandUninstallAccepted'], ['restart', 'completed', 1, 'commandOk'],
+    ]) {
+      f.commandState.history = { enabled: true, commands: [{ id: 'id', action, queued_at: 1, state, ok, message: 'raw response' }] };
+      const tree = f.render();
+      const row = find(tree, 'li');
+      assert.equal(find(row, 'StatusPill').props.label, `admin.agents.${key}`);
+      assert.equal(text(find(row, 'p')), key === 'commandUninstallAccepted' ? 'admin.agents.commandUninstallReceipt' : 'raw response');
+      assert.equal(find(tree, 'Button', 'admin.agents.command_uninstall').props.isDisabled, state === 'pending' || state === 'leased');
+    }
   } finally { f.dispose(); }
 });
 
