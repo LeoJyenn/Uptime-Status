@@ -1,7 +1,8 @@
 import source from './agent-release-repository.json';
 import { rewriteGitHubUrl } from './github-mirror';
 
-export type InstallMode = 'system' | 'user' | 'manual' | 'docker';
+export const DEFAULT_INSTALL_MODE = 'auto' as const;
+export type InstallMode = 'auto' | 'system' | 'user' | 'manual' | 'docker';
 export type InstallPlatform = 'linux' | 'darwin' | 'windows';
 
 /** 安装命令生成所需的目标平台、凭据及运行选项。 / Target platform, credentials, and runtime options for the install command. */
@@ -35,8 +36,9 @@ export function powershellQuote(value: string): string {
 }
 
 export function installModesForPlatform(platform: InstallPlatform): InstallMode[] {
-  if (platform === 'linux') return ['system', 'user', 'manual', 'docker'];
-  return ['system', 'user', 'manual'];
+  const modes: InstallMode[] = [DEFAULT_INSTALL_MODE, 'system', 'user', 'manual'];
+  if (platform === 'linux') modes.push('docker');
+  return modes;
 }
 
 export function agentBinaryUrl(downloadBase: string, platformKey: string): string {
@@ -64,7 +66,7 @@ export function safeInstallCommand(
       throw new Error('POSIX install path must be absolute and contain only letters, digits, spaces, ".", "_", "-", or "/"');
     }
     if (options.autoUpdate && options.mode === 'docker') throw new Error('Docker updates require rebuilding and replacing the image');
-    if (platform === 'linux' && options.mode === 'system' && options.installDir &&
+    if (platform === 'linux' && (options.mode === 'system' || options.mode === 'auto') && options.installDir &&
         /^\/(home|root|run\/user)(\/|$)/.test(options.installDir)) {
       throw new Error('systemd ProtectHome=true hides this install path');
     }
@@ -92,7 +94,8 @@ export function buildInstallCommand(options: InstallCommandOptions, platform: 'p
     ['endpoint', origin],
     ['token', options.token],
     ['platform', options.detectPlatform ? '' : options.platformKey!],
-    ['mode', platform === 'windows' && options.mode === 'system' ? '' : options.mode],
+    // install.ps1 defaults to system and rejects -Mode auto. / Windows 脚本不接受 auto，沿用默认系统任务。
+    ['mode', platform === 'windows' && (options.mode === 'system' || options.mode === 'auto') ? '' : options.mode],
     ['sample-interval', reinstall || options.sampleInterval !== 5 ? String(options.sampleInterval) : ''],
     ['report-interval', reinstall || options.reportInterval !== 60 ? String(options.reportInterval) : ''],
     ['include-nics', options.includeNics ?? ''], ['exclude-nics', options.excludeNics ?? ''],

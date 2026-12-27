@@ -1624,6 +1624,8 @@
     "dockerCommand": "Le mode Docker crée une image locale, lance Compose et attend le premier rapport du serveur.",
     "installDir": "Répertoire d’installation (facultatif)",
     "serviceName": "Nom du service ou de la tâche",
+    "mode_auto": "Automatique (recommandé)",
+    "modeAutoHint": "Linux et macOS choisissent le mode de démarrage. Certains bacs à sable nécessitent un lancement manuel après redémarrage. Sous Windows, ouvrez PowerShell en tant qu’administrateur.",
     "mode_system": "Service système",
     "mode_user": "Service utilisateur (systemd Linux)",
     "mode_manual": "Manuel",

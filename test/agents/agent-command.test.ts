@@ -58,8 +58,16 @@ assert.throws(() => buildInstallCommand({ ...input, endpoint: 'ftp://host.test' 
 assert.throws(() => buildInstallCommand({ ...input, endpoint: 'https://user:password@host.test' }, 'windows'), /without credentials/);
 assert.throws(() => buildInstallCommand({ ...input, reportInterval: 4 }, 'posix'), /invalid sample\/report interval/);
 assert.throws(() => buildInstallCommand({ ...input, serviceName: 'bad/name' }, 'posix'), /invalid service name/);
-assert.deepEqual(installModesForPlatform('windows'), ['system', 'user', 'manual']);
-assert.deepEqual(installModesForPlatform('linux'), ['system', 'user', 'manual', 'docker']);
+for (const platform of ['windows', 'darwin'] as const) {
+  assert.deepEqual(installModesForPlatform(platform), ['auto', 'system', 'user', 'manual']);
+}
+const automatic = { ...input, detectPlatform: true, mode: 'auto' as const };
+assert.match(safeInstallCommand(automatic, 'linux').command!, /--mode 'auto'/);
+assert.match(safeInstallCommand(automatic, 'darwin').command!, /--mode 'auto'/);
+assert.equal(safeInstallCommand(automatic, 'windows').command, defaultWindows);
+assert.equal(safeInstallCommand({ ...automatic, installDir: '/root/agent' }, 'linux').command, null);
+assert.match(safeInstallCommand({ ...automatic, mode: 'system' }, 'linux').command!, /--mode 'system'/);
+assert.deepEqual(installModesForPlatform('linux'), ['auto', 'system', 'user', 'manual', 'docker']);
 for (const overrides of [{ installDir: '/opt/bad%path' }, { serviceName: 'bad/name' }, { mode: 'system' as const, installDir: '/home/agent' }]) {
   assert.equal(safeInstallCommand({ ...input, ...overrides }, 'linux').command, null);
 }

@@ -38,6 +38,7 @@ function load(path, modules = {}, window = {}) {
   return module.exports;
 }
 const install = load('shared/agent-install.ts', {
+  './github-mirror': load('shared/github-mirror.ts'),
   './agent-release-repository.json': JSON.parse(readFileSync('shared/agent-release-repository.json', 'utf8')),
 });
 
@@ -66,7 +67,14 @@ function fixture(component = 'AddAgentPanel') {
   const detailState = { active_host_monitor_count: 2 };
   const window = { location: { origin: 'http://preview.test' }, setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} };
   const errorMessage = error => `api:${error.message}`;
+  const settingsApi = { listSettings: async () => ({ values: {} }) };
   const modules = {
+    '@/admin/settings/api': { settingsApi },
+    '../settings/api': { settingsApi },
+    '../settings/panel-layouts-api': { usePanelLayout: () => null },
+    '@/config/preview-draft': { usePreviewInteraction: () => ({}) },
+    '@/lib/page-layout': { normalizePageLayout: () => ({ list: { blocks: [{ id: 'agents', type: 'agent_table', visible: true }] } }) },
+    '@/components/ui/ToastHost': { toast: { success: () => {}, error: () => {} } },
     react: { useState, useEffect, useMemo, useRef, useCallback: (fn, deps) => useMemo(() => fn, deps) },
     'use-intl': { useTranslations, useLocale: () => 'en-US' },
     '@/api/useApiErrorMessage': { useApiErrorMessage: () => errorMessage },
@@ -95,7 +103,7 @@ function fixture(component = 'AddAgentPanel') {
     './useAgentUpdateCheck': { useAgentUpdateCheck: () => updateState },
     './useAgentCommands': { useAgentCommands: () => commandState },
     '../../../../shared/agent-runtime-config': { parseAgentRuntimeConfig: () => null },
-    './config-edit': { configEditConflicts: () => false, syncConfigEdit: () => ({ draft: null, baseline: null }) },
+    './config-edit': { configEditState: () => ({ changed: false, invalid: false, configuration: null }), configEditConflicts: () => false, syncConfigEdit: () => ({ draft: null, baseline: null }) },
     '@/components/ui/toast': { toast: { success: () => {}, error: () => {} } },
     '../settings/presentation-api': { usePresentation: () => ({ data: { config: { agentEnabled: true } } }), updatePresentation: async () => {} },
     'react-router': { useNavigate: () => () => {}, useSearchParams: () => [new URLSearchParams(), () => {}] },
@@ -193,10 +201,10 @@ function continueCreation(tree) {
 
 function assertModes(tree) {
   const select = modeSelect(tree);
-  assert.deepEqual(select.props.items.map(item => item.key), ['system', 'user', 'manual', 'docker']);
-  assert.deepEqual(select.props.selectedKeys, ['system']);
+  assert.deepEqual(select.props.items.map(item => item.key), ['auto', 'system', 'user', 'manual', 'docker']);
+  assert.deepEqual(select.props.selectedKeys, ['auto']);
   assert.deepEqual(select.props.items.map(item => select.props.children[0](item).props.textValue), [
-    'admin.agent.mode_system', 'admin.agent.mode_user', 'admin.agent.mode_manual', 'admin.agent.mode_docker',
+    'admin.agent.mode_auto', 'admin.agent.mode_system', 'admin.agent.mode_user', 'admin.agent.mode_manual', 'admin.agent.mode_docker',
   ]);
 }
 
@@ -273,7 +281,7 @@ test('Agent installation uses defaults immediately and detects the host in its s
     assert.equal(f.requests.length, 0);
     continueCreation(tree); await settle(); tree = f.render();
     const commands = findAll(tree, node => node.type === 'code').map(text);
-    assert.equal(commands.length, 3);
+    assertAutoCommands(commands);
     for (const command of commands) {
       assert.doesNotMatch(command, /--platform|-platform|x86_64|aarch64/);
       assert.match(command, /install\.(sh|ps1)/);
@@ -292,5 +300,42 @@ test('Docker selection produces a Linux-only command without querying releases',
     const commands = findAll(tree, node => node.type === 'code');
     assert.equal(commands.length, 1);
     assert.match(text(commands[0]), /--mode 'docker'/);
+  } finally { f.dispose(); }
+});
+
+function assertAutoCommands(commands) {
+  assert.equal(commands.length, 3);
+  const posix = commands.filter(command => command.includes('install.sh'));
+  assert.equal(posix.length, 2);
+  for (const command of posix) assert.match(command, /--mode 'auto'/);
+  const windows = commands.find(command => command.includes('install.ps1'));
+  assert.ok(windows);
+  assert.doesNotMatch(windows, /-Mode\b/i);
+}
+
+test('Reinstall defaults to automatic startup and keeps update preferences', async () => {
+  const f = fixture('AgentReinstallDialog');
+  try {
+    f.props.token = 'fixture-token';
+    f.props.config = { sample_interval_secs: 8, report_interval_secs: 90, include_nics: [], exclude_nics: [], include_mounts: [], exclude_mounts: [], auto_update: true };
+    f.render(); await settle();
+    const commands = findAll(f.render(), node => node.type === 'code').map(text);
+    assertAutoCommands(commands);
+    for (const command of commands) {
+      assert.match(command, /--auto-update|-AutoUpdate/);
+      assert.match(command, /(?:--report-interval|-ReportInterval) '90'/);
+    }
+  } finally { f.dispose(); }
+});
+
+test('Closing the panel resets an explicit mode to auto', () => {
+  const f = fixture();
+  try {
+    modeSelect(f.render()).props.onChange({ target: { value: 'system' } });
+    const tree = f.render();
+    assert.deepEqual(modeSelect(tree).props.selectedKeys, ['system']);
+    find(tree, 'Drawer').props.onClose();
+    f.props.open = true;
+    assertModes(f.render());
   } finally { f.dispose(); }
 });

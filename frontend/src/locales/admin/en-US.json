@@ -1624,6 +1624,8 @@
     "dockerCommand": "Docker mode builds a local image, starts Compose, and waits for the first server report.",
     "installDir": "Install directory (optional)",
     "serviceName": "Service / task name",
+    "mode_auto": "Automatic (recommended)",
+    "modeAutoHint": "Linux and macOS select a startup method automatically. Some sandboxes need a manual start after reboot. On Windows, run PowerShell as administrator.",
     "mode_system": "System service",
     "mode_user": "User service (Linux systemd)",
     "mode_manual": "Manual",

@@ -1624,6 +1624,8 @@
     "dockerCommand": "Docker モードではローカルイメージをビルドして Compose を起動し、サーバーから最初の報告が届くまで待ちます。",
     "installDir": "インストール先ディレクトリ（任意）",
     "serviceName": "サービス／タスク名",
+    "mode_auto": "自動（推奨）",
+    "modeAutoHint": "Linux と macOS では起動方法を自動で選択します。一部のサンドボックスでは再起動後に手動で起動してください。Windows では管理者として PowerShell を実行してください。",
     "mode_system": "システムサービス",
     "mode_user": "ユーザーサービス（Linux systemd）",
     "mode_manual": "手動",

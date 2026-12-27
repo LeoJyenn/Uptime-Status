@@ -1624,6 +1624,8 @@
     "dockerCommand": "O modo Docker cria uma imagem local, inicia o Compose e aguarda o primeiro relatório ao servidor.",
     "installDir": "Diretório de instalação (opcional)",
     "serviceName": "Nome do serviço ou da tarefa",
+    "mode_auto": "Automático (recomendado)",
+    "modeAutoHint": "Linux e macOS escolhem como iniciar o agente. Em alguns ambientes isolados, inicie-o manualmente após reiniciar. No Windows, execute o PowerShell como administrador.",
     "mode_system": "Serviço do sistema",
     "mode_user": "Serviço do usuário (systemd no Linux)",
     "mode_manual": "Manual",

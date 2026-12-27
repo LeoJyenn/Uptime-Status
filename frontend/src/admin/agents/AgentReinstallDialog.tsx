@@ -5,7 +5,7 @@ import { Check, Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import type { AgentRuntimeConfig } from '../../../../shared/agent-runtime-config';
-import { safeInstallCommand } from '../../../../shared/agent-install';
+import { DEFAULT_INSTALL_MODE, safeInstallCommand } from '../../../../shared/agent-install';
 import { settingsApi } from '../settings/api';
 import { AgentCommandHelp } from './AgentCommandHelp';
 
@@ -50,7 +50,7 @@ export function AgentReinstallDialog({ token, config, onClose }: { token: string
             </div>
             <Switch size="sm" aria-label={t('agent.privacyMinimal')} classNames={{ base: 'shrink-0' }} isSelected={privacyMinimal} onValueChange={setPrivacyMinimal} />
           </div>
-          <p className="text-tiny text-default-500">{t('agent.autoDetectArch')}</p>
+          <p className="text-tiny text-default-500">{t('agent.autoDetectArch')} {t('agent.modeAutoHint')}</p>
           {error ? <p role="alert" className="text-small text-danger">{error}</p> : null}
           {mirrorState.status === 'error' ? <p role="alert" className="text-small text-danger">{mirrorState.error}</p> : null}
           {mirrorState.status === 'ready' ? ([
@@ -58,7 +58,7 @@ export function AgentReinstallDialog({ token, config, onClose }: { token: string
             { os: 'windows', label: 'Windows' },
             { os: 'darwin', label: 'macOS' },
           ] as const).map(({ os, label }) => {
-            const plan = safeInstallCommand({ endpoint, token, mode: 'system',
+            const plan = safeInstallCommand({ endpoint, token, mode: DEFAULT_INSTALL_MODE,
               operation: 'reinstall', detectPlatform: true, registerCommand, privacyMinimal,
               sampleInterval: config?.sample_interval_secs ?? 5, reportInterval: config?.report_interval_secs ?? 60,
               includeNics: config?.include_nics.join(',') ?? '', excludeNics: config?.exclude_nics.join(',') ?? '',
@@ -71,7 +71,7 @@ export function AgentReinstallDialog({ token, config, onClose }: { token: string
               {plan.command ? <code className="block break-all font-mono text-tiny leading-relaxed whitespace-pre-wrap">{plan.command}</code> : <p className="text-tiny text-danger">{rootT('error.invalidRequest')}</p>}
             </section>;
           }) : null}
-          {registerCommand ? <AgentCommandHelp mode="system" /> : null}
+          {registerCommand ? <AgentCommandHelp mode={DEFAULT_INSTALL_MODE} /> : null}
         </ModalBody>
         <ModalFooter><Button variant="light" onPress={onClose}>{t('agents.close')}</Button></ModalFooter>
       </ModalContent>

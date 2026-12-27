@@ -1624,6 +1624,8 @@
     "dockerCommand": "Docker 模式会构建本地映像、启动 Compose，并等待服务器首次回报。",
     "installDir": "安装目录（选填）",
     "serviceName": "服务／任务名称",
+    "mode_auto": "自动（推荐）",
+    "modeAutoHint": "Linux 和 macOS 自动选择启动方式，部分沙盒重启后需手动启动。Windows 请使用管理员 PowerShell。",
     "mode_system": "系统服务",
     "mode_user": "用户服务（Linux systemd）",
     "mode_manual": "手动",

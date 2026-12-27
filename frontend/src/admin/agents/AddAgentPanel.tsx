@@ -19,6 +19,7 @@ import { Check, Copy, Loader2, Plus, RadioTower, Server } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import {
+  DEFAULT_INSTALL_MODE,
   installModesForPlatform,
   safeInstallCommand,
   type InstallMode,
@@ -100,7 +101,7 @@ export function AddAgentPanel({
   const [quotaResetDay, setQuotaResetDay] = useState('1');
   const [quotaAlertPct, setQuotaAlertPct] = useState('');
 
-  const [installMode, setInstallMode] = useState<InstallMode>('system');
+  const [installMode, setInstallMode] = useState<InstallMode>(DEFAULT_INSTALL_MODE);
   const [sampleInterval, setSampleInterval] = useState('5');
   const [reportInterval, setReportInterval] = useState('60');
   const [installDir, setInstallDir] = useState('');
@@ -166,7 +167,7 @@ export function AddAgentPanel({
     setQuotaMode('both');
     setQuotaResetDay('1');
     setQuotaAlertPct('');
-    setInstallMode('system');
+    setInstallMode(DEFAULT_INSTALL_MODE);
     setSampleInterval('5');
     setReportInterval('60');
     setInstallDir('');
@@ -521,9 +522,10 @@ export function AddAgentPanel({
                   <Select
                     items={installModes.map((value) => ({
                       key: value,
-                      label: ta(value === 'manual' || value === 'docker' ? `agent.mode_${value}` : `agent.mode_${value}`),
+                      label: ta(`agent.mode_${value}`),
                     }))}
                     label={ta('agent.installMode')}
+                    disallowEmptySelection
                     selectedKeys={installModes.includes(installMode) ? [installMode] : []}
                     onChange={(event) => setInstallMode(event.target.value as InstallMode)}
                   >
@@ -812,7 +814,7 @@ export function AddAgentPanel({
               {installCommands.length > 0 ? (
                 <div className="flex flex-col gap-3">
                   <p className="text-tiny font-medium text-default-500">{ta('agent.howToInstall')}</p>
-                  <p className="text-tiny text-default-500">{ta('agent.autoDetectArch')}</p>
+                  <p className="text-tiny text-default-500">{ta('agent.autoDetectArch')}{installMode === 'auto' && ` ${ta('agent.modeAutoHint')}`}</p>
 
                   {installCommands.map((entry) => (
                     <div key={entry.key} className="flex flex-col gap-1.5">

@@ -1624,6 +1624,8 @@
     "dockerCommand": "Docker 모드는 로컬 이미지를 빌드하고 Compose를 시작한 뒤 서버의 첫 보고를 기다립니다.",
     "installDir": "설치 디렉터리(선택 사항)",
     "serviceName": "서비스 / 작업 이름",
+    "mode_auto": "자동(권장)",
+    "modeAutoHint": "Linux와 macOS에서는 시작 방식을 자동으로 선택합니다. 일부 샌드박스에서는 재부팅 후 직접 시작해야 합니다. Windows에서는 관리자 권한으로 PowerShell을 실행하세요.",
     "mode_system": "시스템 서비스",
     "mode_user": "사용자 서비스(Linux systemd)",
     "mode_manual": "수동",
