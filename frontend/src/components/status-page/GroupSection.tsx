@@ -5,7 +5,7 @@ import { useReducedMotion } from '@/lib/useReducedMotion';
 import { useMotionList } from '@/lib/useMotionList';
 import { MotionDisclosure } from '@/components/ui/MotionDisclosure';
 import { ChevronDown } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { MonitorRow, MonitorTile } from './MonitorItems';
 import { STATUS_DOT, monitorStatus, type PublicStatus } from './status';
@@ -28,22 +28,29 @@ function readCollapsed(): Set<number> {
 }
 
 /** Which groups the visitor folded away, remembered per browser. / 按浏览器记住访客折叠的分组。 */
-function useCollapsed(id: number): [boolean, () => void] {
-  const [collapsed, setCollapsed] = useState(() => readCollapsed().has(id));
-  const toggle = useCallback(() => {
-    setCollapsed((value) => {
-      const next = !value;
-      try {
-        const ids = readCollapsed();
-        if (next) ids.add(id);
-        else ids.delete(id);
-        window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]));
-      } catch {
-        // Private browsing: the fold lasts for this visit only. / 隐私浏览模式下折叠状态仅在本次访问中保留。
-      }
-      return next;
-    });
-  }, [id]);
+function useCollapsed(id: number, filterKey: string | null): [boolean, () => void] {
+  const [folded, setFolded] = useState(() => readCollapsed().has(id));
+  // Match the model page: folding search results never edits saved preferences.
+  // 和模型页一致：搜索、筛选中的折叠操作不影响原来的偏好。
+  const [closedFor, setClosedFor] = useState<string | null>(null);
+  useEffect(() => { setClosedFor(null); }, [filterKey]);
+  const collapsed = filterKey === null ? folded : closedFor === filterKey;
+  const toggle = () => {
+    if (filterKey !== null) {
+      setClosedFor(collapsed ? null : filterKey);
+      return;
+    }
+    const next = !folded;
+    setFolded(next);
+    try {
+      const ids = readCollapsed();
+      if (next) ids.add(id);
+      else ids.delete(id);
+      window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]));
+    } catch {
+      // Private browsing: the fold lasts for this visit only. / 隐私浏览模式下折叠状态仅在本次访问中保留。
+    }
+  };
   return [collapsed, toggle];
 }
 
@@ -55,21 +62,23 @@ const ORDER: PublicStatus[] = ['down', 'warn', 'pending', 'unknown', 'up'];
  *
  * The header folds the group away - a visitor who only cares about one part of
  * a long page can put the rest out of sight, and the page remembers. A group
- * that is searched into opens regardless, so a match is never hidden.
+ * opens for each new search and can then be folded temporarily.
  *
  * 分组展示名称、小型状态比例条、正常数量以及列表或网格形式的监控项。
  * 点击页头可折叠分组，让只关注长页面一部分的访客隐藏其余内容，页面会记住选择；
- * 搜索命中的分组始终展开，避免隐藏结果。
+ * 新的搜索结果默认展开，可临时折叠。
  */
 export function GroupSection({
   group,
   data,
   view,
+  filterKey,
   index = 0,
 }: {
   group: PageGroup;
   data: MonitoringData;
   view: ViewMode;
+  filterKey: string | null;
   index?: number;
 }) {
   const t = useTranslations();
@@ -84,8 +93,8 @@ export function GroupSection({
    * 未分组项由 Worker 发送 `isUngrouped` 而非名称；标题始终渲染，故使用非空本地化回退文案。
    */
   const label = group.name ?? t('node.ungrouped');
-  const [folded, toggle] = useCollapsed(group.id);
-  const collapsed = folded && !group.isGroupMatched;
+  const listId = useId();
+  const [collapsed, toggle] = useCollapsed(group.id, filterKey);
   const statuses = group.monitorList.map((monitor) => monitorStatus(monitor, data.heartbeatList[monitor.id]));
   const up = statuses.filter((status) => status === 'up').length;
   const down = statuses.filter((status) => status === 'down').length;
@@ -95,78 +104,82 @@ export function GroupSection({
 
   return (
     <section className="polaris-rise mb-10 last:mb-0" style={{ animationDelay: reduced ? '0ms' : `${delay}ms` }}>
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="min-w-0 text-[16px] leading-6 font-semibold tracking-[-0.01em] text-[var(--polaris-ink)]">
-          <button
-            type="button"
-            onClick={toggle}
-            aria-expanded={!collapsed}
-            className="group -ml-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 text-left transition-colors hover:text-[var(--polaris-ink-2)]"
-          >
+      <h2 className="mb-1 min-w-0">
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={!collapsed}
+          aria-controls={listId}
+          className="group flex min-h-11 w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md text-left font-normal transition-colors hover:bg-[var(--polaris-hover)]"
+        >
+          <span className="flex min-w-0 max-w-full items-center gap-1.5 text-[16px] leading-6 font-semibold tracking-[-0.01em] text-[var(--polaris-ink)]">
             <ChevronDown
               size={16}
+              aria-hidden="true"
               className={clsx(
                 'shrink-0 text-[var(--polaris-ink-4)] transition-transform duration-200 group-hover:text-[var(--polaris-ink-2)]',
                 collapsed && '-rotate-90',
               )}
             />
-            <span className="truncate">{label}</span>
-          </button>
-        </h2>
-        {group.isGroupMatched ? (
-          <span className="inline-flex h-5 items-center rounded-full bg-[var(--polaris-active)] px-2 text-[11px] font-medium text-[var(--polaris-ink-2)]">
-            {t('node.groupMatched')}
+            <span className="truncate" title={label}>{label}</span>
           </span>
-        ) : null}
-
-        <span className="polaris-num ml-auto flex items-center gap-3 text-[12.5px] text-[var(--polaris-ink-3)]">
-          {/* The group's states as one bar, worst first. / 分组状态汇总为一条状态条，最严重的状态排在前面。 */}
-          <span aria-hidden="true" className="hidden h-1.5 w-16 gap-px overflow-hidden rounded-full bg-[var(--polaris-rail-empty)] sm:flex">
-            {mix.map((row) => (
-              <span
-                key={row.status}
-                className={clsx('h-full transition-[width] duration-500', row.status === 'up' ? 'bg-[var(--polaris-rail-up)]' : STATUS_DOT[row.status])}
-                style={{ width: `${(row.n / Math.max(1, total)) * 100}%` }}
-              />
-            ))}
-          </span>
-          {down ? (
-            <span className="flex items-center gap-1.5 font-medium text-danger-600">
-              <span className="h-1.5 w-1.5 rounded-full bg-danger" />
-              {t('node.offline')} {down}
+          {group.isGroupMatched ? (
+            <span className="inline-flex h-5 max-w-full items-center rounded-full bg-[var(--polaris-active)] px-2 text-[11px] font-medium text-[var(--polaris-ink-2)]">
+              {t('node.groupMatched')}
             </span>
           ) : null}
-          <span>
-            {up}/{total} {t('node.online')}
-          </span>
-        </span>
-      </div>
 
-      <MotionDisclosure open={!collapsed} className="-mx-1 -mt-1 px-1 pt-1 pb-1">
-        {view === 'list' ? (
-          <ul ref={list} className="polaris-card polaris-divide overflow-hidden">
-            {group.monitorList.map((monitor) => (
-              <MonitorRow
-                key={monitor.id}
-                monitor={monitor}
-                heartbeats={data.heartbeatList[monitor.id] ?? []}
-                uptime24h={data.uptimeList[`${monitor.id}_24`] ?? null}
-              />
-            ))}
-          </ul>
-        ) : (
-          <ul ref={list} className="grid gap-4" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, max(240px, calc((100% - ${((presentation?.columns ?? 3) - 1) * 16}px) / ${presentation?.columns ?? 3}))), 1fr))` }}>
-            {group.monitorList.map((monitor) => (
-              <MonitorTile
-                key={monitor.id}
-                monitor={monitor}
-                heartbeats={data.heartbeatList[monitor.id] ?? []}
-                uptime24h={data.uptimeList[`${monitor.id}_24`] ?? null}
-              />
-            ))}
-          </ul>
-        )}
-      </MotionDisclosure>
+          <span className="polaris-num ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[12.5px] text-[var(--polaris-ink-3)]">
+            {/* The group's states as one bar, worst first. / 分组状态汇总为一条状态条，最严重的状态排在前面。 */}
+            <span aria-hidden="true" className="hidden h-1.5 w-16 gap-px overflow-hidden rounded-full bg-[var(--polaris-rail-empty)] sm:flex">
+              {mix.map((row) => (
+                <span
+                  key={row.status}
+                  className={clsx('h-full transition-[width] duration-500', row.status === 'up' ? 'bg-[var(--polaris-rail-up)]' : STATUS_DOT[row.status])}
+                  style={{ width: `${(row.n / Math.max(1, total)) * 100}%` }}
+                />
+              ))}
+            </span>
+            {down ? (
+              <span className="flex items-center gap-1.5 font-medium text-danger-600">
+                <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+                {t('node.offline')} {down}
+              </span>
+            ) : null}
+            <span>
+              {up}/{total} {t('node.online')}
+            </span>
+          </span>
+        </button>
+      </h2>
+
+      <div id={listId}>
+        <MotionDisclosure open={!collapsed} className="-mx-1 -mt-1 px-1 pt-1 pb-1">
+          {view === 'list' ? (
+            <ul ref={list} className="polaris-card polaris-divide overflow-hidden">
+              {group.monitorList.map((monitor) => (
+                <MonitorRow
+                  key={monitor.id}
+                  monitor={monitor}
+                  heartbeats={data.heartbeatList[monitor.id] ?? []}
+                  uptime24h={data.uptimeList[`${monitor.id}_24`] ?? null}
+                />
+              ))}
+            </ul>
+          ) : (
+            <ul ref={list} className="grid gap-4" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, max(240px, calc((100% - ${((presentation?.columns ?? 3) - 1) * 16}px) / ${presentation?.columns ?? 3}))), 1fr))` }}>
+              {group.monitorList.map((monitor) => (
+                <MonitorTile
+                  key={monitor.id}
+                  monitor={monitor}
+                  heartbeats={data.heartbeatList[monitor.id] ?? []}
+                  uptime24h={data.uptimeList[`${monitor.id}_24`] ?? null}
+                />
+              ))}
+            </ul>
+          )}
+        </MotionDisclosure>
+      </div>
     </section>
   );
 }

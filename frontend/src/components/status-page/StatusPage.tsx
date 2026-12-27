@@ -170,6 +170,7 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
       .filter((group): group is PageGroup => group !== null && group.monitorList.length > 0);
   }, [filterStatus, isFiltering, monitorGroups, monitoringData.heartbeatList, searchInGroup, searchTerm]);
 
+  const filterKey = searchTerm.trim() || filterStatus !== 'all' ? JSON.stringify([searchTerm.trim().toLowerCase(), filterStatus, searchInGroup]) : null;
   const shownAi = useMemo(() => filterAiModels(aiModels, searchTerm, filterStatus, Boolean(ai.error), aiOnly || searchInGroup),
     [aiModels, searchTerm, filterStatus, ai.error, aiOnly, searchInGroup]);
   const shownWebsites = useMemo(() => filterSubscriptions(websiteSubscriptions.items, searchTerm, filterStatus), [websiteSubscriptions.items, searchTerm, filterStatus]);
@@ -316,7 +317,7 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
                 exit={{ opacity: 0, y: -4, transition: { duration: 0.12, ease: MOTION_EASE } }}
               >
                 {groups.map((group, index) => (
-                  <GroupSection key={group.id} group={group} data={monitoringData} view={view} index={index} />
+                  <GroupSection key={group.id} filterKey={filterKey} group={group} data={monitoringData} view={view} index={index} />
                 ))}
               </motion.div>
             </AnimatePresence>
@@ -359,7 +360,7 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
           </div>
         ) : hasAi ? (
           <>
-            <AiModels models={shownAi} view={view} filterKey={searchTerm.trim() || filterStatus !== 'all' ? JSON.stringify([searchTerm.trim().toLowerCase(), filterStatus, searchInGroup]) : null} error={Boolean(ai.error)} loading={ai.isLoading} retry={aiOnly ? timer.refresh : () => { void ai.mutate().catch(() => undefined); }} />
+            <AiModels models={shownAi} view={view} filterKey={filterKey} error={Boolean(ai.error)} loading={ai.isLoading} retry={aiOnly ? timer.refresh : () => { void ai.mutate().catch(() => undefined); }} />
             {!modelSubscriptions.hidden ? (
               <PublicSubscriptions category="model" items={shownModels} view={view} error={Boolean(modelSubscriptions.error)} loading={modelSubscriptions.isLoading} retry={() => void modelSubscriptions.mutate()} />
             ) : null}

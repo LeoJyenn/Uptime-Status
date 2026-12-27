@@ -51,14 +51,9 @@ export function OnboardingChecklist({ onAddMonitor }: { onAddMonitor: () => void
   const [notifications, setNotifications] = useState<number | null>(null);
   const [siteNamed, setSiteNamed] = useState<boolean | null>(null);
 
-  /*
-    Read once, only while the card is visible. Both calls are optional
-    decoration for it, so a failure leaves the count unknown rather than
-    blocking the card: two of its four lines still answer.
-
-    仅在卡片可见时各读取一次；两项请求都是可选补充，失败时保持数量未知，
-    不阻止卡片显示，因为四行中仍有两行可以回答。
-  */
+  // Do not infer missing steps from pending or failed requests. This optional
+  // card stays hidden when its progress cannot be determined reliably.
+  // 等四项数据齐全再展示；请求失败时隐藏引导，不把未知状态当作未设置。
   useEffect(() => {
     if (dismissed) return;
     let live = true;
@@ -88,12 +83,12 @@ export function OnboardingChecklist({ onAddMonitor }: { onAddMonitor: () => void
   }, [dismissed]);
 
   const progress: Progress | null = useMemo(() => {
-    if (!overview.data) return null;
+    if (!overview.data || !fleet.data || notifications === null || siteNamed === null) return null;
     return {
       monitors: overview.data.counts.total,
-      agents: fleet.data?.summary.total ?? 0,
-      notifications: notifications ?? 0,
-      siteNamed: siteNamed ?? false,
+      agents: fleet.data.summary.total,
+      notifications,
+      siteNamed,
     };
   }, [overview.data, fleet.data, notifications, siteNamed]);
 
