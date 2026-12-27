@@ -110,8 +110,8 @@ export const agentsApi = {
     }),
   removeAgent: (id: string) =>
     request<{ ok: true }>(`/api/admin/agents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  /** Command lists include the feature switch and required capability for button availability. / 命令列表包含功能开关和所需能力，用于确定按钮是否可用。 */
-  issueCommand: (id: string, action: string) =>
+  /** Release checks run on the panel, not in the per-agent command queue. / 版本检查由面板执行，不进入单机指令队列。 */
+  issueCommand: (id: string, action: BatchCommandAction) =>
     request<{ ok: true; id: string }>(`/api/admin/agents/${encodeURIComponent(id)}/commands`, {
       method: 'POST',
       body: JSON.stringify({ action }),

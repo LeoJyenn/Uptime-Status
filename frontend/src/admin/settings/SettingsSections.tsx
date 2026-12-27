@@ -418,7 +418,8 @@ export function SettingsSections({
         })}
       </nav>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-5">
+      {/* Keep HeroUI's z-10 thumbs below the sticky group rail. / 避免开关圆点盖住移动端吸顶分组导航。 */}
+      <div className="flex min-w-0 flex-1 flex-col gap-5 max-lg:isolate">
         {loading
           ? groups.map((group) => (
               <Panel key={group}>

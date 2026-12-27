@@ -89,6 +89,46 @@ function compile(part, name, env) {
   assert.deepEqual(JSON.parse(configured.options_json),{notificationChannelIds:['mail'],notificationEnabled:false});
 }
 {
+  const src = source('frontend/src/admin/monitors/MonitorForm.tsx');
+  const toInput = compile(extractFunction(src, 'function toInput('), 'toInput', { tagKey: tag => tag.id });
+  const [input] = src.match(/<Input\s+label=\{t\('form\.timeout'\)\}[\s\S]*?\/>/);
+  const state = src.slice(src.indexOf('const [timeoutDraft,'), src.indexOf('const [saving,'));
+  let draft = null;
+  const render = compile(`
+    ${extractFunction(src, 'function withMonitorTimeout(')}
+    function render(form, monitoring) {
+      const capabilities = { monitoring };
+      ${state}
+      return { input: (${input}), submitInput };
+    }`, 'render', {
+    useState: () => [draft, text => { draft = text; }],
+    React: { createElement: (_, props) => props }, Input: 'Input', t: key => key,
+  });
+  const worker = { minimumTimeoutMs: 1000, maximumTimeoutMs: 60000 };
+  const go = { minimumTimeoutMs: 100, maximumTimeoutMs: 120000 };
+  const defaults = { interval_sec: 60, timeout_ms: 8500 };
+  const form = toInput(null);
+  assert.equal(render(form, worker).input.value, '10000');
+  assert.equal(render(toInput(null, defaults), worker).submitInput.timeout_ms, 8500);
+  assert.equal(render(toInput({ type: 'http', timeout_ms: 3700 }, defaults), worker).input.value, '3700');
+  for (const text of ['0000', '0', '', '2', '25', '250', '2500', '999', '1000', '60000', '60001', '1000.5', '-2000', '1e4', 'bad']) {
+    render(form, worker).input.onValueChange(text);
+    const { input, submitInput } = render(form, worker);
+    const valid = ['2500', '1000', '60000'].includes(text);
+    assert.equal(input.value, text, 'never replace intermediate text with the default');
+    assert.equal(input.isInvalid, !valid, text);
+    assert.deepEqual(submitInput, valid ? { ...form, timeout_ms: Number(text) } : null, text);
+  }
+  assert.equal(render({ ...form, type: 'push' }, worker).submitInput.timeout_ms, 10000);
+  for (const ms of [100, 120000]) {
+    render(form, go).input.onValueChange(String(ms));
+    assert.equal(render(form, go).submitInput.timeout_ms, ms);
+    assert.equal(render(form, worker).submitInput, null);
+  }
+  assert.match(src, /const canSubmit\s*=\s*submitInput !== null &&/);
+  assert.equal(src.match(/normalizeForSubmit\(submitInput\)/g).length, 2, 'test and save use the validated payload');
+}
+{
   const src=source('frontend/src/admin/themes/ThemesPage.tsx');
   const part=extractFunction(src,'async function openPreview(');
   const requests={}; const previewRequest={current:0}; let visible=null,busy=null;
@@ -161,6 +201,21 @@ console.log('frontend recovery: maintenance invalid draft and valid recovery pas
 }
 console.log('frontend recovery: status island full-motion default passed');
 
+{
+  const detail = source('frontend/src/admin/agents/AgentDetailPage.tsx');
+  const [button] = detail.match(/<Button\b[^<\n]*<SearchCheck\b[^\n]*\n\s*\{t\('commandCheckUpdate'\)\}\s*<\/Button>/);
+  const render = compile(`function render(updateCheck, busy, canCommand) { return (${button}); }`, 'render', {
+    React: { createElement: (_, props) => props }, Button: 'Button', SearchCheck: 'SearchCheck', t: key => key,
+  });
+  let checks = 0;
+  const check = () => checks++;
+  const ready = render({ checking: false, check }, null, false);
+  assert.equal(ready.isDisabled, false, 'panel checks do not require remote commands');
+  ready.onPress();
+  assert.equal(checks, 1);
+  assert.equal(render({ checking: true, check }, null, true).isDisabled, true);
+  assert.doesNotMatch(detail, /issueCommand\(['"]check_update['"]\)/);
+}
 {
   const src = source('frontend/src/admin/agents/useAgentUpdateCheck.ts');
   const part = src.slice(src.indexOf('export function useAgentUpdateCheck')).replace('export function', 'function');

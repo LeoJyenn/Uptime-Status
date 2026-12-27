@@ -65,7 +65,8 @@ import { AgentHardwareCards } from './AgentHardwareCards';
 import { AgentManagementGate } from './AgentManagementGate';
 import { agentsApi } from './api';
 import { useAgentTaxonomy } from './Taxonomy';
-import type { AgentDetailResponse, AgentMount, FleetAgent } from './types';
+import type { AgentDetailResponse, AgentMount, BatchCommandAction, FleetAgent } from './types';
+import { useAgentUpdateCheck } from './useAgentUpdateCheck';
 
 type HistoryRange = '1h' | '6h' | '24h';
 const RANGE_SECS: Record<HistoryRange, number> = { '1h': 3600, '6h': 21600, '24h': 86400 };
@@ -239,7 +240,8 @@ function AgentDetailContent() {
     [filteredHistory],
   );
 
-  const issueCommand = async (action: 're_report' | 'check_update' | 'upgrade' | 'restart') => {
+  const updateCheck = useAgentUpdateCheck(() => load(true));
+  const issueCommand = async (action: BatchCommandAction) => {
     if (!agent || busy !== null) return;
     setBusy(action);
     try {
@@ -490,7 +492,7 @@ function AgentDetailContent() {
               <Button size="sm" variant="flat" startContent={<RefreshCw size={14} />} isDisabled={!canCommand || busy !== null} isLoading={busy === 're_report'} onPress={() => void issueCommand('re_report')}>
                 {t('commandReReport')}
               </Button>
-              <Button size="sm" variant="flat" startContent={<SearchCheck size={14} />} isDisabled={!canCommand || busy !== null} isLoading={busy === 'check_update'} onPress={() => void issueCommand('check_update')}>
+              <Button size="sm" variant="flat" startContent={<SearchCheck size={14} />} isDisabled={updateCheck.checking || busy !== null} isLoading={updateCheck.checking} onPress={() => void updateCheck.check()}>
                 {t('commandCheckUpdate')}
               </Button>
               {agent.version_state === 'behind' ? (

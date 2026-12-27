@@ -263,6 +263,16 @@ function toInput(
   };
 }
 
+// Keep partial input out of API payloads. / 编辑中的空串、前导零等保留原文，不直接发给 API。
+function withMonitorTimeout(form: MonitorInput, text: string, min: number, max: number): MonitorInput | null {
+  const ms = Number(text);
+  if (/^\d+$/.test(text) && Number.isSafeInteger(ms) && ms >= min && ms <= max) {
+    return { ...form, timeout_ms: ms };
+  }
+  // Push hides this field; keep its original timeout. / Push 隐藏该字段，保留原超时值。
+  return form.type === 'push' ? form : null;
+}
+
 export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaults, initialType }: Props) {
   const backend = useBackendCapabilities();
   const capabilities = backend.data;
@@ -273,6 +283,11 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     const base = toInput(monitor, defaults);
     return monitor || !initialType ? base : { ...base, type: initialType };
   });
+  const [timeoutDraft, setTimeoutDraft] = useState<string | null>(null);
+  const timeoutText = timeoutDraft ?? String(form.timeout_ms ?? 10000);
+  const limits = capabilities?.monitoring;
+  const submitInput = limits ? withMonitorTimeout(form, timeoutText, limits.minimumTimeoutMs, limits.maximumTimeoutMs) : null;
+  const timeoutRange = limits ? t('form.timeoutRange', { min: limits.minimumTimeoutMs, max: limits.maximumTimeoutMs }) : undefined;
   const [saving, setSaving] = useState(false);
   const [notificationValid, setNotificationValid] = useState(true);
   const [alertPolicyValid, setAlertPolicyValid] = useState(true);
@@ -327,7 +342,7 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     setResult(null);
     setError(null);
     return () => { testRequest.current?.abort(); };
-  }, [form, httpChainDraft, middlewareDraft]);
+  }, [form, timeoutDraft, httpChainDraft, middlewareDraft]);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const probeSources = useSWR('agent-probe-sources', () => monitorsApi.probeSources(), { refreshInterval: 15000, revalidateOnFocus: true });
   const fleetAgents = useFleet();
@@ -363,6 +378,7 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
   useEffect(() => {
     if (!monitor) return;
     setForm(toInput(monitor));
+    setTimeoutDraft(null);
     setSavedPush(null);
     setHeadersText(headersToText(parseOptions<HttpOptions>(monitor?.options_json).headers));
     setHttpChainDraft(monitor.type === 'http_chain' ? parseHttpChainDraft(monitor.options_json) : createDefaultHttpChainDraft());
@@ -682,6 +698,7 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     }),
   ];
   const canSubmit =
+    submitInput !== null &&
     notificationValid &&
     alertPolicyValid &&
     Boolean(capabilities?.monitoring.types.includes(form.type)) && Boolean(form.name.trim()) && (!needsTarget || Boolean(form.target.trim())) && !targetError && !invalidUdp && !dnsError && canCreateWithSource &&
@@ -730,8 +747,8 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     setResult(null);
     setError(null);
     try {
-      const response = await monitorsApi.testMonitor(normalizeForSubmit(form), AbortSignal.any([
-        controller.signal, AbortSignal.timeout(Math.max(75000, (form.timeout_ms ?? capabilities?.monitoring.maximumTimeoutMs ?? 60000) + 15000)),
+      const response = await monitorsApi.testMonitor(normalizeForSubmit(submitInput), AbortSignal.any([
+        controller.signal, AbortSignal.timeout(Math.max(75000, (submitInput.timeout_ms ?? capabilities?.monitoring.maximumTimeoutMs ?? 60000) + 15000)),
       ]));
       if (!controller.signal.aborted) setResult(response);
     } catch (e) {
@@ -752,7 +769,7 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     setSaving(true);
     setError(null);
     try {
-      const payload = normalizeForSubmit(form);
+      const payload = normalizeForSubmit(submitInput);
       if (needsPushCredentials && pushCredentials) payload.push_credentials = pushCredentials;
       if (monitor) {
         const response = await monitorsApi.updateMonitor(monitor.id, payload);
@@ -1370,11 +1387,14 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
           label={t('form.timeout')}
           type="number"
           variant="bordered"
-          min={capabilities?.monitoring.minimumTimeoutMs}
-          max={capabilities?.monitoring.maximumTimeoutMs}
-          description={capabilities ? t('form.timeoutRange', { min: capabilities.monitoring.minimumTimeoutMs, max: capabilities.monitoring.maximumTimeoutMs }) : undefined}
-          value={String(form.timeout_ms ?? 10000)}
-          onValueChange={(v) => patch('timeout_ms', Number(v) || 10000)}
+          min={limits?.minimumTimeoutMs}
+          max={limits?.maximumTimeoutMs}
+          inputMode="numeric"
+          description={timeoutRange}
+          isInvalid={Boolean(limits) && submitInput === null}
+          errorMessage={timeoutRange}
+          value={timeoutText}
+          onValueChange={setTimeoutDraft}
         /> : null}
 
         {form.type === 'http' ? (
