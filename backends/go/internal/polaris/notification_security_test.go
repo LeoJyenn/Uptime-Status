@@ -49,8 +49,9 @@ func TestNotificationOutboundRedaction(t *testing.T) {
 				t.Fatal(result)
 			}
 			received := <-requests
-			if str(object(received["monitor"]), "target") != tc.expected || !strings.Contains(str(received, "text"), "Target: "+tc.expected) {
-				t.Fatal("text and structured target disagree", received)
+			wantText := "🔴 fixture · Service down\nHTTP 503 · Service Unavailable\n" + alertTime(integer(event, "at"))
+			if str(object(received["monitor"]), "target") != tc.expected || received["text"] != wantText || received["time"] != iso(integer(event, "at")) || received["transition"] != "UP -> DOWN" {
+				t.Fatal("incorrect compact text or structured webhook", received)
 			}
 			for _, secret := range []string{"probe-user", "probe-password", "probe-token", "fragment-token"} {
 				if strings.Contains(encode(received), secret) {

@@ -70,7 +70,7 @@ func TestBarkNotificationValidationAndDelivery(t *testing.T) {
 	if gotPayload["group"] != "uptime" || gotPayload["icon"] != "https://example.com/i.png" {
 		t.Fatalf("expected group/icon passthrough, got %v", gotPayload)
 	}
-	if !strings.Contains(str(gotPayload, "body"), "prod site") || str(gotPayload, "title") == "" {
+	if gotPayload["title"] != "🔴 prod site · Service down" || gotPayload["body"] != "HTTP 503 · Service Unavailable\n11-15 06:13:20" {
 		t.Fatalf("expected title/body, got %v", gotPayload)
 	}
 

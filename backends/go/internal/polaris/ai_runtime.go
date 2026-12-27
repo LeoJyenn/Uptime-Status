@@ -347,13 +347,32 @@ func (a *App) aiAlert(tx *transaction, model, channel, entry Object, suppressed 
 	if entry["announced"] == "down" {
 		previous = 0
 	}
-	_, err := a.queueNotifications(tx, m, Object{"st": status, "prev_st": previous, "msg": entry["outcome"], "code": entry["statusCode"], "v": entry["latencyMs"], "ts": now, "runId": entry["runId"]})
+	facts := Object{"aiChannelId": channel["id"], "aiChannelName": channel["name"]}
+	if status == 1 && previous == 0 && entry["outcome"] == "ok" && integer(entry, "pendingRecoverySec") > 0 {
+		facts["durationSec"] = entry["pendingRecoverySec"]
+	}
+	_, err := a.queueNotifications(tx, m, Object{"st": status, "prev_st": previous, "msg": entry["outcome"], "code": entry["statusCode"], "v": entry["latencyMs"], "ts": now, "runId": entry["runId"], "alertFacts": facts})
 	if err != nil {
 		return err
 	}
 	entry["announced"], entry["alertPending"] = entry["settled"], false
+	delete(entry, "pendingRecoverySec")
 	return nil
 }
+
+// Capture duration before an OK observation clears failureSince. Subsequent
+// OK checks during maintenance must not extend the recovered incident.
+func captureAIRecovery(entry Object, now int64) {
+	if entry["settled"] != "down" || entry["announced"] != "down" {
+		return
+	}
+	delete(entry, "pendingRecoverySec")
+	since := integer(entry, "failureSince")
+	if !boolean(entry["failureSinceEstimated"]) && since > 0 && since <= integer(entry, "checkedAt") && now > since {
+		entry["pendingRecoverySec"] = now - since
+	}
+}
+
 func (a *App) executeAI(ctx context.Context, model, channel Object, owner string) error {
 	if enabled, err := a.aiEnabled(ctx); err != nil || !enabled {
 		return err
@@ -445,6 +464,9 @@ func (a *App) executeAI(ctx context.Context, model, channel Object, owner string
 		if day == nil {
 			day = Object{"date": date, "total": 0, "ok": 0, "latencyTotalMs": 0}
 		}
+		if result.Outcome == "ok" {
+			captureAIRecovery(entry, now)
+		}
 		entry["checkedAt"], entry["outcome"], entry["latencyMs"], entry["statusCode"], entry["runId"] = now, result.Outcome, result.LatencyMS, result.StatusCode, runID
 		observation := Object{"checkedAt": now, "outcome": result.Outcome, "latencyMs": result.LatencyMS, "statusCode": result.StatusCode}
 		for key, value := range result.performance() {
@@ -473,6 +495,9 @@ func (a *App) executeAI(ctx context.Context, model, channel Object, owner string
 			}
 		}
 		entry["day"], entry["alertPending"] = day, entry["settled"] != entry["announced"]
+		if !boolean(entry["alertPending"]) || entry["settled"] != "up" {
+			delete(entry, "pendingRecoverySec")
+		}
 		backoff := aiBackoff(result.Outcome, integer(model, "intervalSec"), result.RetryAfterSec)
 		if backoff > 0 {
 			entry["nextCheckAt"] = aiNextCheckAt(now, backoff)

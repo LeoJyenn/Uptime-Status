@@ -7,7 +7,8 @@ import { errMsg } from '../util';
 import type { NotificationChannel } from './channels';
 import { scrubError } from './delivery-history';
 import type { NotifyEvent } from './message';
-import { buildMessage, buildTitle, escapeHtml, STATE_LABEL } from './message';
+import { barkPayload } from './bark';
+import { buildMessage, renderAlert, isRecovery, escapeHtml, STATE_LABEL } from './message';
 
 /** Hard send timeout; shorter than a monitor timeout because alerts are best-effort. / 发送硬超时；通知尽力而为，故短于监控超时。 */
 export const SEND_TIMEOUT_MS = 10_000;
@@ -119,8 +120,14 @@ export async function sendToChannel(
   let result: { ok: boolean; error?: string };
   try {
     const target = event.monitorTarget;
+    // Block credentials from free-text labels, without treating a bare agent/model name as a URL.
+    const safe = (value?: string) => value && (scrubNotificationText(value, channel.config) !== value ||
+      (/[?#@]/.test(target) && scrubNotificationText(value, { url: target }, true) !== value)) ? '' : value;
     event = {
       ...event,
+      monitorName: safe(event.monitorName) ?? '',
+      aiChannelName: safe(event.aiChannelName),
+      location: safe(event.location),
       monitorTarget: target ? publicTarget(target, event.monitorType as MonitorType) : '',
       message: event.message ? scrubNotificationText(event.message, { url: target }, true) : event.message,
     };
@@ -181,12 +188,13 @@ async function sendTelegram(
   if (!token) return { ok: false, error: 'telegram_token_required' };
   if (!chatId) return { ok: false, error: 'telegram_chat_required' };
 
+  const { title, body } = renderAlert(event, channel.config.language);
   const res = await budgetedFetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       chat_id: chatId,
-      text: escapeHtml(buildMessage(event, channel.config.language)),
+      text: `<b>${escapeHtml(title)}</b>\n${escapeHtml(body)}`,
       parse_mode: 'HTML',
       disable_web_page_preview: true,
     }),
@@ -198,10 +206,10 @@ async function sendTelegram(
     return { ok: false, error: `http_${res.status}` };
   }
 
-  const body = await readJson(res);
+  const result = await readJson(res);
   // `ok` must be boolean true; missing or non-boolean is not a delivery. / `ok` 必须是布尔 true，缺失或非布尔都不算送达。
-  if (body?.ok !== true) {
-    return { ok: false, error: describe(body?.description, body?.error_code && `error_${body.error_code}`) ?? 'telegram_not_ok' };
+  if (result?.ok !== true) {
+    return { ok: false, error: describe(result?.description, result?.error_code && `error_${result.error_code}`) ?? 'telegram_not_ok' };
   }
   return { ok: true };
 }
@@ -259,10 +267,11 @@ async function sendSlack(
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      text: buildMessage(event, channel.config.language),
+      text: buildMessage(event, channel.config.language).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
       // `unfurl_links:false` keeps a monitor whose target is a webpage from
       // turning the alert into a link preview card.
       // `unfurl_links:false` 防止网页目标使告警变成链接预览卡片。
+      mrkdwn: false,
       unfurl_links: false,
       unfurl_media: false,
     }),
@@ -277,6 +286,10 @@ async function sendSlack(
   // Slack 将原因作为纯文本放在响应体中（`invalid_payload`），而非 JSON。
   const reason = await readText(res);
   return { ok: false, error: reason.trim() || `http_${res.status}` };
+}
+
+function escapeMarkdown(text: string) {
+  return text.replace(/[\\`*_~|\[\]<>]/g, '\\$&');
 }
 
 /**
@@ -299,7 +312,7 @@ async function sendDiscord(
   const res = await budgetedFetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ content: buildMessage(event, channel.config.language).slice(0, 2000) }),
+    body: JSON.stringify({ content: escapeMarkdown(buildMessage(event, channel.config.language)).slice(0, 2000), allowed_mentions: { parse: [] } }),
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 
@@ -335,8 +348,7 @@ async function sendApprise(
       // call to stateless and bypasses the saved configuration it was meant to use.
       // 有状态模式省略 `urls`：与 key 同时提供会使调用转为无状态，绕过本应使用的保存配置。
       ...(key ? {} : { urls }),
-      title: buildTitle(event, channel.config.language),
-      body: buildMessage(event, channel.config.language),
+      ...renderAlert(event, channel.config.language),
       // Apprise's own severity. Some destinations render it (colour, icon), so a
       // DOWN alert should not arrive styled as routine information.
       // Apprise 自身的严重程度；某些目标会渲染其颜色或图标，DOWN 告警不应显示为普通信息。
@@ -360,10 +372,10 @@ async function sendApprise(
 
 /** Apprise severity for an event, which some destinations render. / 事件的 Apprise 严重程度，某些目标会将其渲染出来。 */
 function appriseType(event: NotifyEvent): 'info' | 'success' | 'warning' | 'failure' {
+  if (event.isTest) return 'info';
+  if (isRecovery(event)) return event.prevStatus === 0 || event.prevStatus === 2 ? 'success' : 'info';
   if (event.status === 0) return 'failure';
   if (event.status === 2) return 'warning';
-  // Recovery is distinct from a first UP reading (`prevStatus === 0`). / 恢复与首次 UP 不同（`prevStatus === 0`）。
-  if (event.status === 1 && event.prevStatus === 0) return 'success';
   return 'info';
 }
 
@@ -395,8 +407,7 @@ async function sendServerChan(
   const key = channel.config.sendkey?.trim() ?? '';
   if (!key) return { ok: false, error: 'serverchan_key_required' };
 
-  const title = buildTitle(event, channel.config.language);
-  const body = buildMessage(event, channel.config.language);
+  const { title, body } = renderAlert(event, channel.config.language);
 
   // `sctp<digits>t<token>` -> the account id is embedded in the key and becomes
   // the hostname.
@@ -412,7 +423,7 @@ async function sendServerChan(
     // body. `desp` is the long field and `title` the short one.
     // 使用表单编码而非 JSON：ServerChan API 从表单体读取 `title`/`desp`；
     // `desp` 是长文本字段，`title` 是短文本字段。
-    body: new URLSearchParams({ title, desp: body }).toString(),
+    body: new URLSearchParams({ title, desp: escapeMarkdown(body) }).toString(),
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 
@@ -579,16 +590,7 @@ async function sendQQBot(
   return { ok: false, error: 'qqbot_token_failed' };
 }
 
-/**
- * Bark (iOS push): POST {server}/{device_key} with a JSON body.
- *
- * Defaults are deliberately loud: `level:'critical'` sounds through silent
- * mode / Do Not Disturb and `sound:'healthnotification'` is the alert tone,
- * because a monitor alert that arrives silently is a missed alert. Success
- * is HTTP 200 with `{"code":200}`; other codes are logical failures.
- * Bark 默认紧急级别（可穿透静音/勿扰）加 healthnotification 铃声；成功为
- * HTTP 200 且正文 code 为 200，其余 code 为逻辑失败。
- */
+/** Bark: fault, recovery, warning and test use distinct delivery priorities. */
 async function sendBark(
   channel: NotificationChannel,
   event: NotifyEvent,
@@ -598,20 +600,12 @@ async function sendBark(
   const deviceKey = channel.config.device_key?.trim() ?? '';
   if (!deviceKey) return { ok: false, error: 'bark_key_required' };
   const server = (channel.config.server?.trim() || 'https://api.day.app').replace(/\/+$/, '');
-  const group = channel.config.group?.trim() ?? '';
-  const icon = channel.config.icon?.trim() ?? '';
+  const payload = barkPayload(channel.config, event);
 
   const res = await budgetedFetch(`${server}/${encodeURIComponent(deviceKey)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      title: buildTitle(event, channel.config.language),
-      body: buildMessage(event, channel.config.language),
-      level: 'critical',
-      sound: 'healthnotification',
-      ...(group ? { group } : {}),
-      ...(icon ? { icon } : {}),
-    }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 

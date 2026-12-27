@@ -6,6 +6,7 @@ import { AnalyticsWriter, remainingAnalyticsPoints } from '../analytics-engine';
 import { mapConcurrent } from '../concurrency';
 import { getDB } from '../db/factory';
 import { ExternalBudgetExceeded, type ExternalRequestBudget } from '../http/request-budget';
+import { recoveryDuration } from '../jobs/alert-facts';
 import { commitTickWrites, TickLeaseLost, type TickWriteBatch } from '../jobs/tick-commit';
 import { prepareNotificationOutbox, retryPending } from '../notification/dispatch';
 import type { NotifyEvent } from '../notification/message';
@@ -184,10 +185,14 @@ async function run(env: Env, now: number, owner: string, ensureOwned: () => Prom
   const flush = (model: AiModel, channel: ChannelRow, entry: AiRuntimeEntry) => {
     if (suppressed || !entry.alertPending || !entry.checkedAt || now > entry.checkedAt + model.intervalSec*2) return;
     events.push({ aiModelId: model.id, aiRevision: model.live.revision, aiChannelRevision: channel.check_revision,
+      aiChannelName: channel.name,
+      ...(entry.settled === 'up' && entry.announced === 'down' && entry.outcome === 'ok' && entry.pendingRecoverySec !== undefined
+        ? { durationSec: entry.pendingRecoverySec } : {}),
       notificationChannelIds: JSON.parse(channel.notification_channel_ids), notificationEnabled: channel.notification_enabled !== 0, aiChannelId: channel.id, monitorId: `ai:${model.id}`, monitorName: model.name, monitorTarget: model.name, monitorType: 'ai',
       status: entry.settled === 'up' ? 1 : 0, prevStatus: entry.announced === 'up' ? 1 : 0, message: entry.outcome,
       statusCode: entry.statusCode, latencyMs: entry.latencyMs, at: now, eventKey: `ai:${entry.runId}:${entry.settled}` });
     entry.announced = entry.settled; entry.alertPending = false;
+    delete entry.pendingRecoverySec;
   };
   const skip = (entry: AiRuntimeEntry, model: AiModel, reason: AiSkipReason, next = now + 60) => {
     entry.lastAttemptAt = now; entry.skipReason = reason; entry.nextCheckAt = Math.max(next, now+60);
@@ -220,7 +225,15 @@ async function run(env: Env, now: number, owner: string, ensureOwned: () => Prom
       const point: AiHistoryPoint = { ...aiPerformance(result), checkedAt: Math.floor(Date.now()/1000), outcome: result.outcome, latencyMs: result.latencyMs, statusCode: result.statusCode,
         revision: model.live.revision, channelRevision: channel.check_revision, runId: crypto.randomUUID() };
       if (entry.checkedAt > point.checkedAt) continue;
+      // The OK observation clears failureSince. Freeze the interval before that reset,
+      // so maintenance delays and subsequent OK checks never extend the outage.
+      if (entry.settled === 'down' && entry.announced === 'down' && point.outcome === 'ok') {
+        const start = entry.failureSince;
+        entry.pendingRecoverySec = !entry.failureSinceEstimated && start != null && start <= entry.checkedAt
+          ? recoveryDuration(start, point.checkedAt).durationSec : undefined;
+      }
       const day = recordAiObservation(entry, point, model.intervalSec, required);
+      if (!entry.alertPending || entry.settled !== 'up') delete entry.pendingRecoverySec;
       if (day) closed.set(model.id, [...closed.get(model.id) ?? [], day]);
       const backoff = aiBackoff(result.outcome, model.intervalSec, result.retryAfterSec);
       if (backoff) {

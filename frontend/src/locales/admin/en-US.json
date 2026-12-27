@@ -934,7 +934,8 @@
       "qqbot_target_id_required": "A target OpenID or channel ID is required",
       "qqbot_target_id_invalid": "Target ID may only contain letters, digits, underscores and hyphens",
       "bark_key_required": "A Bark device key is required",
-      "bark_server_invalid": "The Bark server must start with https://"
+      "bark_server_invalid": "The Bark server must start with https://",
+      "bark_options_invalid": "Check the advanced Bark settings and the panel URL."
     },
     "typeSlack": "Slack",
     "typeDiscord": "Discord",
@@ -1024,7 +1025,7 @@
     "qqbotTargetId": "Target ID",
     "qqbotTargetIdHint": "Enter the group_openid, user openid, or guild channel_id",
     "typeBark": "Bark",
-    "barkHint": "Pushes critical alerts to the Bark app on iOS (sounds through silent mode / Do Not Disturb).",
+    "barkHint": "Sends notifications to Bark on iOS. With permission, critical alerts can bypass Silent Mode and Focus.",
     "barkServer": "Server",
     "barkServerHint": "Leave as the official service, or enter your self-hosted Bark server (https)",
     "barkDeviceKey": "Device Key",
@@ -1032,7 +1033,28 @@
     "barkGroup": "Group",
     "barkGroupHint": "Optional Bark notification group",
     "barkIcon": "Icon URL",
-    "barkIconHint": "Optional custom icon image URL"
+    "barkIconHint": "Optional custom icon image URL",
+    "bark": {
+      "advanced": "Advanced settings",
+      "fault_level": "Fault level",
+      "fault_sound": "Fault sound",
+      "recovery_level": "Recovery level",
+      "recovery_sound": "Recovery sound",
+      "critical": "Critical",
+      "timeSensitive": "Time sensitive",
+      "active": "Active",
+      "passive": "Passive",
+      "healthnotification": "Health notification",
+      "bell": "Bell",
+      "chime": "Chime",
+      "default": "Default",
+      "auto_group": "Group automatically",
+      "groupOverride": "The group entered above takes precedence.",
+      "openDetails": "Tap to view details",
+      "panel_origin": "Panel URL",
+      "originHint": "Use https://host[:port]. Leave blank to disable links.",
+      "originInvalid": "Enter only an HTTPS host and optional port."
+    }
   },
   "agents": {
     "editTitle": "Edit Agent",

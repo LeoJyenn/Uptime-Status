@@ -13,6 +13,7 @@ import { dispatch, retryPending } from './backends/worker/src/lib/notification/d
 import { resetQQBotTokenCache, sendToChannel } from './backends/worker/src/lib/notification/send';
 import { validateConfig } from './backends/worker/src/lib/notification/channels';
 import { buildMessage } from './backends/worker/src/lib/notification/message';
+import { notificationCopy } from './backends/worker/src/lib/notification/locales';
 import { notifyRoutes } from './backends/worker/src/lib/notification/routes.ts';
 import { writeSettings, clearSetting } from './backends/worker/src/lib/settings/store.ts';
 
@@ -72,9 +73,22 @@ const event = (over) => Object.assign({
   monitorType: 'http',
   status: 0,
   prevStatus: 1,
-  message: 'HTTP 500',
+  message: 'HTTP 503',
   at: 1750000000,
 }, over || {});
+
+// Raw diagnostics no longer reach the formatter. Supply controlled display text
+// in this isolated, sequential harness to exercise escaping and QQ's wire limits.
+async function withTestBody(text, run) {
+  const copy = notificationCopy('en-US');
+  const original = copy.testBody;
+  try {
+    copy.testBody = text;
+    return await run();
+  } finally {
+    copy.testBody = original;
+  }
+}
 
 function reset() { sent.length = 0; failures.length = 0; }
 async function monitor(env, id) {
@@ -237,7 +251,8 @@ export default {
       reset(); await clean();
       const tg = await mk(env, 'telegram', { bot_token: 'T', chat_id: '1' });
       const fs = await mk(env, 'feishu', { webhook_url: 'https://open.feishu.cn/open-apis/bot/v2/hook/abc' });
-      const tricky = event({ monitorName: 'a<b>&"c"', status: 1, prevStatus: 0, message: '', statusCode: 503, latencyMs: 812 });
+      const slack = await mk(env, 'slack', { webhook_url: 'https://hooks.slack.com/services/T/B/x' });
+      const tricky = event({ monitorName: 'a<b>"c"', status: 1, prevStatus: 0, message: '', statusCode: 200, latencyMs: 812 });
 
       fake = telegramOk;
       await sendToChannel(tg, tricky);
@@ -247,7 +262,17 @@ export default {
       await sendToChannel(fs, tricky);
       const feishuBody = JSON.parse(sent[1].body);
 
+      await withTestBody('a<b>&"c"', async () => {
+        fake = telegramOk;
+        await sendToChannel(tg, event({ isTest: true }));
+        await sendToChannel(slack, event({ isTest: true }));
+        fake = feishuOk;
+        await sendToChannel(fs, event({ isTest: true }));
+      });
       return json({
+        telegramTest: JSON.parse(sent[2].body).text,
+        slackTest: JSON.parse(sent[3].body).text,
+        feishuTest: JSON.parse(sent[4].body).content.text,
         telegramText: telegramBody.text,
         telegramParseMode: telegramBody.parse_mode,
         telegramNoPreview: telegramBody.disable_web_page_preview,
@@ -514,10 +539,12 @@ export default {
       // Long messages are truncated by Unicode code points (2000 for group/c2c, 1000 for channel).
       const longMsg = '警报🔥'.repeat(800);
       fake = async () => Response.json({ id: 'qq-long' });
-      const qqLongGroupRes = await sendToChannel(qqGroup, event({ message: longMsg }));
-      const qqLongGroupLen = Array.from(JSON.parse(sent[sent.length - 1].body).content).length;
-      const qqLongChanRes = await sendToChannel(qqChan, event({ message: longMsg }));
-      const qqLongChanLen = Array.from(JSON.parse(sent[sent.length - 1].body).content).length;
+      const [qqLongGroupRes, qqLongC2cRes, qqLongChanRes] = await withTestBody(longMsg, async () => [
+        await sendToChannel(qqGroup, event({ isTest: true })),
+        await sendToChannel(qqC2c, event({ isTest: true })),
+        await sendToChannel(qqChan, event({ isTest: true })),
+      ]);
+      const qqLongContents = sent.slice(-3).map(entry => JSON.parse(entry.body).content);
 
       fake = async () => Response.json({ code: 304023, message: 'rate limited QQBot qq-refreshed-token qq-secret-val' }, { status: 429 });
       const qqBad = await sendToChannel(qqGroup, event());
@@ -528,7 +555,7 @@ export default {
         scBad, scUrl, scOk, scModernUrl, barkRes, barkUrl, barkBody, barkBad, barkSelfUrl,
         qqAuthHeader, qqGroupRes, qqGroupReq, qqC2cRes, qqC2cReq, qqChanRes, qqChanReq, qqBad,
         qqTokenCallsAfterThreeSends, qqRedirectModes, qqRefreshRes, qqRefreshedAuth,
-        qqEmpty200, qqMissingId200, qqLongGroupRes, qqLongGroupLen, qqLongChanRes, qqLongChanLen,
+        qqEmpty200, qqMissingId200, qqLongGroupRes, qqLongC2cRes, qqLongChanRes, qqLongContents,
       });
     }
 
@@ -633,6 +660,42 @@ function check(name, condition, detail) {
   }
 }
 
+const codes = ['en-US', 'zh-CN', 'zh-TW', 'zh-HK', 'ja-JP', 'ko-KR', 'fr-FR', 'pt-BR', 'ru-RU'];
+const types = ['telegram', 'feishu', 'slack', 'discord', 'webhook', 'apprise', 'serverchan', 'qqbot', 'bark'];
+const catalogs = Object.fromEntries(codes.map(code => [code, JSON.parse(readFileSync('frontend/src/locales/admin/' + code + '.json', 'utf8')).notify.message]));
+const alerts = JSON.parse(readFileSync('backends/go/internal/polaris/alert-copy.json', 'utf8'));
+const en = alerts['en-US'];
+const when = '06-15 23:06:40'; // 1750000000 in Beijing, independent of the host time zone.
+const http503 = 'HTTP 503 · Service Unavailable';
+const downTitle = `🔴 prod site · ${en.serviceDown}`;
+const downBody = `${http503}\n${when}`;
+const testTextFor = language => `🔵 ${alerts[language].test}\n${catalogs[language].testBody}\n${when}`;
+
+// Compare the actual wire fields, not the output of another production formatter.
+function checkFormat(label, type, rawBody, title, body) {
+  const payload = type === 'serverchan' ? Object.fromEntries(new URLSearchParams(rawBody)) : JSON.parse(rawBody);
+  if (['serverchan', 'apprise', 'bark'].includes(type)) {
+    const text = type === 'serverchan' ? payload.desp : payload.body;
+    check(label + ' sends the exact title', payload.title === title, payload.title);
+    check(label + ' sends only the body without a repeated title', text === body, text);
+  } else {
+    const text = type === 'feishu' ? payload.content.text : ['discord', 'qqbot'].includes(type) ? payload.content : payload.text;
+    const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    const html = value => escape(value).replaceAll('"', '&quot;');
+    const plain = `${title}\n${body}`;
+    const expected = type === 'telegram' ? `<b>${html(title)}</b>\n${html(body)}` : type === 'slack' ? escape(plain) : type === 'discord' ? plain.replaceAll('<', '\\<').replaceAll('>', '\\>') : plain;
+    check(label + ' sends the exact title and compact body', text === expected, text);
+  }
+  return payload;
+}
+
+async function sendFixture(type, language, event, label) {
+  const response = await postJson('/message-language', { type, language, event });
+  const result = await response.json();
+  check(label + ' sends successfully', response.ok && result.result.ok === true, result.result);
+  return result.sent.at(-1).body;
+}
+
 const mf = await harness();
 const origin = 'http://localhost';
 const call = async (path) => {
@@ -674,28 +737,20 @@ console.log('\nHTML escaping (telegram parses HTML, feishu does not)\n');
 {
   const r = await call('/escaping');
 
-  check(
-    'monitor name with < > & " is escaped for telegram',
-    r.telegramText.includes('a&lt;b&gt;&amp;&quot;c&quot;'),
-    r.telegramText,
-  );
-  check('no raw markup is left in the telegram body', !r.telegramText.includes('<b>'), r.telegramText);
+  const title = `🟢 a<b>"c" · ${en.serviceUp}`;
+  const body = `HTTP 200\n${en.latency} 812 ms\n${when}`;
+  check('telegram bolds only its HTML-escaped title',
+    r.telegramText === `<b>🟢 a&lt;b&gt;&quot;c&quot; · ${en.serviceUp}</b>\n${body}`, r.telegramText);
+  check('telegram also escapes < > & " in the body',
+    r.telegramTest === `<b>🔵 ${en.test}</b>\na&lt;b&gt;&amp;&quot;c&quot;\n${when}`, r.telegramTest);
+  check('slack escapes < > & without HTML markup',
+    r.slackTest === `🔵 ${en.test}\na&lt;b&gt;&amp;"c"\n${when}`, r.slackTest);
   check('telegram sends parse_mode HTML', r.telegramParseMode === 'HTML', r.telegramParseMode);
   check('telegram link previews are disabled', r.telegramNoPreview === true, r.telegramNoPreview);
-
-  // The other half of the difference: escaping feishu's text would show the
-  // operator `&amp;` in the message they receive.
-  // 另一种情况：若转义飞书文本，操作员收到的消息会显示 &amp;。
-  check('feishu text is left unescaped', r.feishuText.includes('a<b>&"c"'), r.feishuText);
-
-  check(
-    'body carries the recovery transition and Beijing time',
-    r.plainText.includes('DOWN -> UP') && r.plainText.includes('2025-06-15 23:06:40 UTC+08:00'),
-    r.plainText,
-  );
-  check('body carries response facts and an actionable next step',
-    r.plainText.includes('Response code: 503') && r.plainText.includes('Latency: 812 ms') && r.plainText.includes('Action:'),
-    r.plainText);
+  check('feishu leaves the title and body unescaped',
+    r.feishuText === `${title}\n${body}` && r.feishuTest === `🔵 ${en.test}\na<b>&"c"\n${when}`, r.feishuText);
+  check('plain recovery carries only HTTP facts, latency and Beijing time',
+    r.plainText === `${title}\n${body}`, r.plainText);
 }
 
 // --- one bad channel must not stop the others ------------------------------
@@ -808,9 +863,11 @@ console.log('\napprise: the destinations are not optional\n');
     JSON.stringify(r.statelessBody));
   check('stateless posts to the url as given', r.statelessUrl === 'https://apprise.example.com/notify', r.statelessUrl);
   check('stateless sends no key field', r.statelessBody.key === undefined, JSON.stringify(r.statelessBody));
-  check('the message goes in body', typeof r.statelessBody.body === 'string' && r.statelessBody.body.includes('prod site'),
-    JSON.stringify(r.statelessBody.body));
-  check('a title is sent', typeof r.statelessBody.title === 'string', JSON.stringify(r.statelessBody.title));
+  for (const mode of ['stateless', 'stateful']) {
+    const payload = r[mode + 'Body'];
+    check(mode + ' sends just the compact body', payload.body === downBody, payload.body);
+    check(mode + ' puts the monitor name and status in the title', payload.title === downTitle, payload.title);
+  }
   check('severity maps DOWN to failure', r.statelessBody.type === 'failure', r.statelessBody.type);
 
   // Stateful: the key is a path segment, and urls must be omitted so the saved
@@ -875,7 +932,7 @@ console.log('\nslack, discord, webhook, serverchan, bark\n');
   check('bark: critical level and healthnotification sound by default',
     r.barkBody.level === 'critical' && r.barkBody.sound === 'healthnotification', JSON.stringify(r.barkBody));
   check('bark: title, body, group and icon are sent',
-    typeof r.barkBody.title === 'string' && r.barkBody.body.includes('prod site') && r.barkBody.group === 'uptime' && r.barkBody.icon === 'https://example.com/i.png',
+    r.barkBody.title === downTitle && r.barkBody.body === downBody && r.barkBody.group === 'uptime' && r.barkBody.icon === 'https://example.com/i.png',
     JSON.stringify(r.barkBody));
   check('bark: non-200 code is a failure with provider message',
     r.barkBad.ok === false && r.barkBad.error === 'device key not found', JSON.stringify(r.barkBad));
@@ -889,8 +946,14 @@ console.log('\nslack, discord, webhook, serverchan, bark\n');
   check('qqbot: channel endpoint and payload', r.qqChanRes.ok === true && r.qqChanReq.url === 'https://api.sgroup.qq.com/channels/987654321/messages' && JSON.parse(r.qqChanReq.body).msg_type === undefined, r.qqChanReq);
   check('qqbot: 2xx empty body fails as invalid response', r.qqEmpty200.ok === false && r.qqEmpty200.error === 'qqbot_invalid_response', r.qqEmpty200);
   check('qqbot: 2xx JSON without id fails as invalid response', r.qqMissingId200.ok === false && r.qqMissingId200.error === 'qqbot_invalid_response', r.qqMissingId200);
-  check('qqbot: truncates group content to 2000 Unicode chars', r.qqLongGroupRes.ok === true && r.qqLongGroupLen === 2000, r.qqLongGroupLen);
-  check('qqbot: truncates channel content to 1000 Unicode chars', r.qqLongChanRes.ok === true && r.qqLongChanLen === 1000, r.qqLongChanLen);
+  const longText = Array.from(`🔵 ${en.test}\n${'警报🔥'.repeat(800)}\n${when}`);
+  for (const [index, target, result, limit] of [
+    [0, 'group', r.qqLongGroupRes, 2000], [1, 'c2c', r.qqLongC2cRes, 2000], [2, 'channel', r.qqLongChanRes, 1000],
+  ]) {
+    const actual = r.qqLongContents[index];
+    check(`qqbot: truncates ${target} to ${limit} complete Unicode characters including ellipsis`,
+      result.ok === true && actual === longText.slice(0, limit - 1).join('') + '…', Array.from(actual).length);
+  }
   check('qqbot: error scrubs access_token and client_secret', r.qqBad.ok === false && r.qqBad.error.includes('rate limited') && !r.qqBad.error.includes('qq-refreshed-token') && !r.qqBad.error.includes('qq-secret-val'), r.qqBad);
 }
 
@@ -983,17 +1046,25 @@ console.log('\nnotification outbound security\n');
     ['probe-user:probe-password@db.example:5432/check?password=probe-token#access_token=fragment-token', 'db.example:5432/check', 'tcp'],
     ['db.example:5432', 'db.example:5432', 'tcp'],
   ];
-  for (const type of ['telegram', 'feishu', 'slack', 'discord', 'webhook', 'apprise', 'serverchan', 'qqbot', 'bark']) {
+  for (const type of types) {
     for (const [target, expected, monitorType] of targets) {
-      const response = await postJson('/message-language', { type, language: 'en-US', event: { monitorTarget: target, monitorType, message: 'HTTP 503 at ' + target } });
-      const result = await response.json();
-      const rawBody = result.sent[result.sent.length - 1]?.body ?? '';
-      const payload = type === 'serverchan' ? null : JSON.parse(rawBody);
-      const text = type === 'serverchan' ? new URLSearchParams(rawBody).get('desp')
-        : type === 'feishu' ? payload.content.text : (type === 'discord' || type === 'qqbot') ? payload.content : (type === 'apprise' || type === 'bark') ? payload.body : payload.text;
-      check(type + ' sends a readable redacted target', result.result.ok === true && text.includes('Target: ' + expected) && text.includes('HTTP 503'), text);
+      const label = type + ' ' + monitorType + ' hides targets and raw diagnostics';
+      const rawBody = await sendFixture(type, 'en-US', {
+        monitorTarget: target, monitorType, message: 'HTTP 503 at ' + target,
+      }, label);
+      const payload = checkFormat(label, type, rawBody, downTitle, downBody);
       check(type + ' removes target credentials from all outbound fields', ['probe-user', 'probe-password', 'probe-token', 'fragment-token'].every(secret => !rawBody.includes(secret)), rawBody);
-      if (type === 'webhook') check('webhook structured and rendered targets agree', payload.monitor.target === expected, payload.monitor);
+      if (type === 'webhook') {
+        check('webhook retains a readable redacted structured target', payload.monitor.target === expected, payload.monitor);
+        check('webhook preserves the diagnostic with its target scrubbed', payload.message === 'HTTP 503 at [redacted]', payload.message);
+      }
+    }
+    const unsafeNames = ['password=private-value', 'https://private.example/path', 'a?b', 'a&b', 'a#b', 'a@b'];
+    for (const monitorName of unsafeNames) {
+      const label = type + ' replaces unsafe monitor name ' + monitorName;
+      const rawBody = await sendFixture(type, 'en-US', { monitorName }, label);
+      checkFormat(label, type, rawBody, `🔴 ${en.monitors} · ${en.serviceDown}`, downBody);
+      check(label + ' without leaking credentials or URLs', !rawBody.includes('private-value') && !rawBody.includes('private.example'), rawBody);
     }
   }
   for (const [type, config, secrets] of [
@@ -1015,61 +1086,52 @@ console.log('\nnotification outbound security\n');
 
 console.log('\nnotification languages\n');
 {
-  const codes = ['en-US', 'zh-CN', 'zh-TW', 'zh-HK', 'ja-JP', 'ko-KR', 'fr-FR', 'pt-BR', 'ru-RU'];
-  const types = ['telegram', 'feishu', 'slack', 'discord', 'webhook', 'apprise', 'serverchan', 'qqbot', 'bark'];
-  const name = 'a<b>&"c"{state}';
+  const name = 'a<b>"c"{state}';
   const diagnostic = 'HTTP 503 {value} & <raw>';
-  const catalogs = Object.fromEntries(codes.map(code => [code, JSON.parse(readFileSync('frontend/src/locales/admin/' + code + '.json', 'utf8')).notify.message]));
   const uiLocales = readFileSync('frontend/src/i18n/config.ts', 'utf8');
   for (const code of codes) check(code + ' is available in the interface', uiLocales.includes("key: '" + code + "'"));
-  function content(type, body) {
-    if (type === 'serverchan') {
-      const form = new URLSearchParams(body);
-      return { text: form.get('desp'), title: form.get('title') };
-    }
-    const payload = JSON.parse(body);
-    return {
-      text: type === 'feishu' ? payload.content.text : (type === 'discord' || type === 'qqbot') ? payload.content : (type === 'apprise' || type === 'bark') ? payload.body : payload.text,
-      title: payload.title,
-      payload,
-    };
-  }
   for (const language of codes) {
     const copy = catalogs[language];
+    const alert = alerts[language];
     for (const type of types) {
-      const response = await postJson('/message-language', { type, language, event: { monitorName: name, message: diagnostic } });
-      const result = await response.json();
-      const body = content(type, result.sent[result.sent.length - 1].body);
-      check(language + ' ' + type + ' sends successfully', result.result.ok === true, result.result);
-      check(language + ' ' + type + ' localizes fields and state', body.text.includes(copy.target.split('{value}')[0]) && body.text.includes(copy.down), body.text);
-      check(language + ' ' + type + ' preserves raw values without interpreting placeholders', type === 'telegram'
-        ? body.text.includes('a&lt;b&gt;&amp;&quot;c&quot;{state}') && body.text.includes('HTTP 503 {value} &amp; &lt;raw&gt;')
-        : body.text.includes(name) && body.text.includes(diagnostic), body.text);
-      if (body.title) check(language + ' ' + type + ' localizes its title', body.title.includes(copy.down), body.title);
-      if (type === 'webhook') check(language + ' webhook keeps stable structured fields', body.payload.event === 'down' && body.payload.status === 0 && body.payload.transition === 'UP -> DOWN', body.payload);
+      const label = language + ' ' + type;
+      const raw = await sendFixture(type, language, { monitorName: name, message: diagnostic, latencyMs: 812 }, label);
+      const payload = checkFormat(label + ' preserves literal placeholders but omits the raw diagnostic', type, raw,
+        `🔴 ${name} · ${alert.serviceDown}`, `${http503}\n${alert.latency} 812 ms\n${when}`);
+      if (type === 'webhook') {
+        check(label + ' keeps stable structured fields', payload.event === 'down' && payload.status === 0 &&
+          payload.transition === 'UP -> DOWN' && payload.monitor.name === name && payload.message === diagnostic, payload);
+      }
+      if (type === 'bark') {
+        check(label + ' defaults to automatic grouping and fault urgency', payload.group === `Uptime · ${alert.monitors}` &&
+          payload.level === 'critical' && payload.sound === 'healthnotification', payload);
+      }
+      const test = await sendFixture(type, language, { isTest: true }, label + ' test notification');
+      checkFormat(label + ' test notification', type, test, `🔵 ${alert.test}`, `${copy.testBody}\n${when}`);
     }
-    for (const [label, over, expected] of [
-      ['recovery', { status: 1, prevStatus: 0 }, copy.recovered.replace('{name}', 'prod site')],
-      ['warning', { status: 2 }, copy.warn],
-      ['first reading', { prevStatus: null }, copy.firstState.replace('{state}', copy.down)],
+    for (const [scenario, event, title, body] of [
+      ['warning', { status: 2, statusCode: 503, message: 'untrusted detail' }, `🟠 prod site · ${copy.warn}`, downBody],
+      ['first down reading', { prevStatus: null }, `🔴 prod site · ${alert.serviceDown}`, downBody],
+      ['first normal reading', { status: 1, prevStatus: null, message: '' }, `🟢 prod site · ${copy.up}`, when],
+      ['normal status without a transition', { status: 1, prevStatus: 1, message: '' }, `🟢 prod site · ${alert.serviceUp}`, when],
+      ['recovery from failure', { status: 1, prevStatus: 0, message: '' }, `🟢 prod site · ${alert.serviceUp}`, when],
+      ['recovery from warning', { status: 1, prevStatus: 2, message: '' }, `🟢 prod site · ${alert.serviceUp}`, when],
+      ['agent resource recovery', { monitorType: 'agent', eventKey: 'resource:cpu:recovery', status: 1, prevStatus: 2, message: 'cpu recovered to 40' },
+        `🟢 prod site · ${alert.cpu} · ${alert.serviceUp}`, `40%\n${when}`],
+      ['agent offline', { monitorType: 'agent', location: 'Paris' }, `🔴 prod site · ${alert.offline}`, `Paris · ${alert.heartbeat}\n${when}`],
+      ['agent online', { monitorType: 'agent', status: 1, prevStatus: 0 }, `🟢 prod site · ${alert.online}`, when],
+      ['AI model failure', { monitorType: 'ai', aiChannelName: 'West' }, `🔴 prod site · ${alert.aiDown}`, `${alert.channel} West · ${http503}\n${when}`],
+      ['AI model recovery', { monitorType: 'ai', status: 1, prevStatus: 0, message: '' }, `🟢 prod site · ${alert.aiUp}`, when],
     ]) {
-      const response = await postJson('/message-language', { type: 'feishu', language, event: over });
-      const result = await response.json();
-      const text = content('feishu', result.sent[0].body).text;
-      check(language + ' localizes ' + label, text.includes(expected), text);
+      const label = language + ' ' + scenario;
+      const raw = await sendFixture('feishu', language, event, label);
+      checkFormat(label, 'feishu', raw, title, body);
     }
-    for (const [label, over, action] of [
-      ['first normal reading', { status: 1, prevStatus: null }, copy.actionUpCurrent],
-      ['normal status without a transition', { status: 1, prevStatus: 1 }, copy.actionUpCurrent],
-      ['recovery from failure', { status: 1, prevStatus: 0 }, copy.actionUp],
-      ['recovery from warning', { status: 1, prevStatus: 2 }, copy.actionUp],
-      ['agent resource recovery', { monitorType: 'agent', eventKey: 'resource:cpu:recovery', status: 1, prevStatus: 2 }, copy.actionUp],
-    ]) {
-      const response = await postJson('/message-language', { type: 'feishu', language, event: over });
-      const result = await response.json();
-      const text = content('feishu', result.sent[0].body).text;
-      check(language + ' selects the action for ' + label, text.includes(copy.action.replace('{value}', action)), text);
-    }
+    const label = language + ' Bark recovery';
+    const raw = await sendFixture('bark', language, { status: 1, prevStatus: 2, message: '', latencyMs: 0 }, label);
+    const recovery = checkFormat(label, 'bark', raw, `🟢 prod site · ${alert.serviceUp}`, `${alert.latency} 0 ms\n${when}`);
+    check(label + ' preserves automatic grouping with active/chime defaults',
+      recovery.group === `Uptime · ${alert.monitors}` && recovery.level === 'active' && recovery.sound === 'chime', recovery);
   }
 
   await call('/routes-setup');
@@ -1093,17 +1155,25 @@ console.log('\nnotification languages\n');
   const test = await postJson('/api/notifications/' + created.id + '/test', {}).then(r => r.json());
   const testSent = await call('/language-route-sent');
   const testText = JSON.parse(testSent.sent.at(-1).body).content.text;
-  check('saved language applies to the synthetic test name and message', test.ok && testText.includes(catalogs['zh-CN'].testName) && testText.includes(catalogs['zh-CN'].testBody), testText);
+  check('saved language applies to the synthetic test title, message and Beijing time',
+    test.ok && testText === testTextFor('zh-CN'), testText);
   await postJson('/api/notifications/' + created.id, { config: { ...config, language: 'ja-JP' } }, 'PUT');
   await postJson('/api/notifications/' + created.id + '/test', {});
   const changedSent = await call('/language-route-sent');
   const changedText = JSON.parse(changedSent.sent.at(-1).body).content.text;
-  check('editing a saved language changes subsequent test sends', changedText.includes(catalogs['ja-JP'].testBody) && !changedText.includes(catalogs['zh-CN'].testBody), changedText);
+  check('editing a saved language changes subsequent test sends',
+    changedText === testTextFor('ja-JP') && !changedText.includes(catalogs['zh-CN'].testBody), changedText);
   await raw('/api/notifications/' + created.id, { method: 'DELETE' });
 
   const retry = await call('/language-retry');
-  check('one event can reach channels in different languages', retry.initial.some(x => x.url.includes('cn.fixture') && x.payload.text.includes(catalogs['zh-CN'].down)) && retry.initial.some(x => x.url.includes('en.fixture') && x.payload.text.includes(catalogs['en-US'].down)), retry.initial);
-  check('persistent retries load each channel language independently', retry.updated === 200 && retry.retried.some(x => x.url.includes('cn.fixture') && x.payload.text.includes(catalogs['zh-CN'].down)) && retry.retried.some(x => x.url.includes('en.fixture') && x.payload.text.includes(catalogs['fr-FR'].down)) && retry.pending === 0, retry);
+  const deliveredIn = (rows, host, language) => rows.some(({ url, payload }) =>
+    url === `https://${host}.fixture.test/` && payload.text === `🔴 prod site · ${alerts[language].serviceDown}\n${downBody}` &&
+    payload.event === 'down' && payload.transition === 'UP -> DOWN' && payload.time === '2025-06-15T15:06:40.000Z');
+  check('one event can reach channels in different languages', retry.initial.length === 2 &&
+    deliveredIn(retry.initial, 'cn', 'zh-CN') && deliveredIn(retry.initial, 'en', 'en-US'), retry.initial);
+  check('persistent retries load each channel language independently and keep original facts',
+    retry.updated === 200 && retry.retried.length === 2 && deliveredIn(retry.retried, 'cn', 'zh-CN') &&
+    deliveredIn(retry.retried, 'en', 'fr-FR') && retry.pending === 0, retry);
 }
 
 // --- delivery log -----------------------------------------------------------

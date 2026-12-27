@@ -1,6 +1,7 @@
 import { DOWN, PENDING, UP, WARN, parseOptions, type AgentOptions, type Env, type LiveEntry, type LiveState, type MachineLive, type Monitor } from '../../types';
 import { getDB } from '../db/factory';
 import { agentLiveSQL } from '../db/sql/agent';
+import { recoveryDuration } from '../jobs/alert-facts';
 import { agentIsOnline, agentStaleAfterSec } from './liveness';
 import { monitorAlertPolicy, settleMonitorReading, settledMonitorStatus } from '../monitor/alerts';
 
@@ -8,7 +9,7 @@ export { AGENT_STALE_SEC, agentIsOnline, agentStaleAfterSec } from './liveness';
 
 export interface AgentRollupResult {
   entries: Map<string, LiveEntry>;
-  alerts: { monitor: Monitor; rule: string; phase: 'entry' | 'recovery' | 'liveness'; status: 0 | 1 | 2; prevStatus: 0 | 1 | 2; message: string; at: number }[];
+  alerts: { monitor: Monitor; rule: string; phase: 'entry' | 'recovery' | 'liveness'; status: 0 | 1 | 2; prevStatus: 0 | 1 | 2; message: string; at: number; durationSec?: number; location?: string; resourceValue?: number; resourceThreshold?: number }[];
 }
 
 /** 汇总 Agent 在线状态、资源告警和每分钟可用性。 / Aggregate Agent liveness, resource alerts, and per-minute availability. */
@@ -75,16 +76,24 @@ export async function rollupAgentMetrics(env: Env, now: number, previousLiveStat
       for (let i = alerts.length - 1; i >= 0; i--) if (alerts[i].monitor.id === monitor.id) alerts.splice(i, 1);
     }
     const stable = settledMonitorStatus(previous);
+    // reported_at is the last heartbeat, not when this monitor declared the agent offline.
+    if (entry.st === DOWN) entry.alert_state_since = stable === DOWN ? previous?.alert_state_since : now;
     if (entry.st !== PENDING && entry.st !== stable && !alerts.some(alert => alert.monitor.id === monitor.id && alert.status === entry.st)) {
       alerts.push({
         monitor, rule: 'liveness', phase: 'liveness', status: entry.st,
         prevStatus: stable,
+        ...(stable === DOWN && entry.st === UP ? recoveryDuration(previous?.alert_state_since, now) : {}),
         message: entry.st === UP ? 'agent reporting resumed' : entry.msg,
         at: now,
       });
     }
   }
 
+  // Region is agent-supplied. Accept only the published country code or “City, CC” form.
+  for (const alert of alerts) {
+    const region = byId.get(alert.monitor.agent_id ?? '')?.region;
+    if (typeof region === 'string' && /^(?:\p{L}[\p{L}\p{M} ’'-]{0,47}, ?)?[A-Za-z]{2}$/u.test(region)) alert.location = region;
+  }
   return { entries, alerts };
 }
 
@@ -109,7 +118,9 @@ function applyResourceRule(monitor: Monitor, live: MachineLive & { reported_at: 
   // Active alerts use the recovery threshold to avoid flapping at the boundary.
   const breached = value >= (active ? threshold.threshold * threshold.recovery_pct / 100 : threshold.threshold);
   if (!breached) {
-    if (active) alerts.push({ monitor, rule, phase: 'recovery', status: UP, prevStatus: WARN, message: `${rule} recovered to ${value.toFixed(1)}`, at: live.reported_at });
+    // Per-rule last_alert is set only on activation, unlike the monitor-wide repeat clock.
+    if (active) alerts.push({ monitor, rule, phase: 'recovery', resourceValue: value, status: UP, prevStatus: WARN,
+      message: `${rule} recovered to ${value.toFixed(1)}`, at: live.reported_at, ...recoveryDuration(state.last_alert, live.reported_at) });
     if (active && state) states[rule] = { since: 0, last_alert: state.last_alert, active: false, observed_at: live.reported_at };
     else delete states[rule];
     return false;
@@ -119,7 +130,7 @@ function applyResourceRule(monitor: Monitor, live: MachineLive & { reported_at: 
   states[rule] = { since, last_alert: state?.last_alert ?? 0, active: active || sustained, observed_at: live.reported_at };
   if (sustained && !active) {
     states[rule].last_alert = live.reported_at;
-    alerts.push({ monitor, rule, phase: 'entry', status: WARN, prevStatus: UP, message: `${rule} ${value.toFixed(1)} exceeded ${threshold.threshold}`, at: live.reported_at });
+    alerts.push({ monitor, rule, phase: 'entry', resourceValue: value, resourceThreshold: threshold.threshold, status: WARN, prevStatus: UP, message: `${rule} ${value.toFixed(1)} exceeded ${threshold.threshold}`, at: live.reported_at });
   }
   return states[rule]?.active === true;
 }

@@ -993,6 +993,7 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 		if !suppressed && wantNotify && options(current)["notificationEnabled"] != false && status != 1 {
 			live["last_alert_at"] = now
 		}
+		facts := alertMonitorFacts(m, previous, live, now)
 		if e = t.put("live", id, live); e != nil {
 			return e
 		}
@@ -1031,7 +1032,7 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 		}
 		if !suppressed && wantNotify {
 			notification := clone(live)
-			notification["ts"] = now
+			notification["ts"], notification["alertFacts"] = now, facts
 			notified, e = a.queueNotifications(t, current, notification)
 			if e != nil {
 				return e
@@ -1193,6 +1194,8 @@ func (a *App) passiveCheck(ctx context.Context, m Object) error {
 			online = &offline
 		}
 		if online != nil {
+			m = clone(m)
+			m["_alertReadings"], m["_alertRegion"] = Object{}, live["region"]
 			if *online {
 				previous, e := a.validLive(ctx, id)
 				if e != nil {
@@ -1202,7 +1205,6 @@ func (a *App) passiveCheck(ctx context.Context, m Object) error {
 				if integer(previous, "source_observed_at") >= integer(live, "reported_at") && !boolean(previous["alert_pending"]) && (policy.repeatInterval == 0 || previous["last_alert_at"] == nil || now-integer(previous, "last_alert_at") < policy.repeatInterval) {
 					return nil
 				}
-				m = clone(m)
 				m["_source_observed_at"] = live["reported_at"]
 				m["_alert_observed_at"] = live["reported_at"]
 				result.Status = 1

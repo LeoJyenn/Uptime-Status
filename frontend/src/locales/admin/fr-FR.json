@@ -934,7 +934,8 @@
       "qqbot_target_id_required": "Un OpenID ou identifiant de salon cible est requis",
       "qqbot_target_id_invalid": "L’identifiant cible ne peut contenir que des lettres, chiffres, tirets bas et traits d’union",
       "bark_key_required": "Une device key Bark est requise",
-      "bark_server_invalid": "Le serveur Bark doit commencer par https://"
+      "bark_server_invalid": "Le serveur Bark doit commencer par https://",
+      "bark_options_invalid": "Vérifiez les réglages avancés de Bark et l’URL du tableau de bord."
     },
     "typeSlack": "Slack",
     "typeDiscord": "Discord",
@@ -1024,7 +1025,7 @@
     "qqbotTargetId": "Identifiant cible",
     "qqbotTargetIdHint": "Saisissez le group_openid, l’openid utilisateur ou le channel_id",
     "typeBark": "Bark",
-    "barkHint": "Envoie des alertes critiques vers l’app Bark sur iOS (audibles même en mode silencieux / Ne pas déranger).",
+    "barkHint": "Envoie des notifications à Bark sur iOS. Si vous les autorisez, les alertes critiques sonnent même en mode silencieux ou Concentration.",
     "barkServer": "Serveur",
     "barkServerHint": "Service officiel par défaut, ou votre serveur Bark auto-hébergé (https)",
     "barkDeviceKey": "Device Key",
@@ -1032,7 +1033,28 @@
     "barkGroup": "Groupe",
     "barkGroupHint": "Groupe de notifications Bark (optionnel)",
     "barkIcon": "URL de l’icône",
-    "barkIconHint": "URL d’icône personnalisée (optionnel)"
+    "barkIconHint": "URL d’icône personnalisée (optionnel)",
+    "bark": {
+      "advanced": "Réglages avancés",
+      "fault_level": "Niveau en cas de panne",
+      "fault_sound": "Son en cas de panne",
+      "recovery_level": "Niveau au rétablissement",
+      "recovery_sound": "Son au rétablissement",
+      "critical": "Critique",
+      "timeSensitive": "Urgent",
+      "active": "Actif",
+      "passive": "Passif",
+      "healthnotification": "Notification de santé",
+      "bell": "Cloche",
+      "chime": "Carillon",
+      "default": "Par défaut",
+      "auto_group": "Regrouper automatiquement",
+      "groupOverride": "Le groupe indiqué ci-dessus est prioritaire.",
+      "openDetails": "Toucher pour voir les détails",
+      "panel_origin": "URL du tableau de bord",
+      "originHint": "Format : https://hôte[:port]. Laissez vide pour désactiver les liens.",
+      "originInvalid": "Indiquez uniquement un hôte HTTPS et un port facultatif."
+    }
   },
   "agents": {
     "editTitle": "Modifier l’Agent",

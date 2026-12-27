@@ -657,6 +657,8 @@ func TestAllNotificationProviders(t *testing.T) {
 		received = append(received, Object{"host": r.Host, "path": r.URL.Path, "body": string(raw), "contentType": r.Header.Get("Content-Type")})
 		mu.Unlock()
 		switch {
+		case r.Host == "api.day.app":
+			io.WriteString(w, `{"code":200}`)
 		case strings.Contains(r.Host, "telegram"):
 			io.WriteString(w, `{"ok":true}`)
 		case strings.Contains(r.Host, "feishu"), strings.Contains(r.Host, "ft07"):
@@ -679,7 +681,7 @@ func TestAllNotificationProviders(t *testing.T) {
 	}}
 	defer func() { http.DefaultTransport = oldTransport }()
 	for _, kind := range notificationTypes {
-		config := Object{"language": "zh-CN", "url": "https://webhook.example/notify", "webhook_url": "https://" + kind + ".example/notify", "bot_token": "123456:fixture-not-real", "chat_id": "1", "sendkey": "sctp123tfixture", "key": "stored-config", "urls": "tgram://fixture", "app_id": "102030405", "client_secret": "qq-fixture-secret", "target_type": "group", "target_id": "GROUP_OPENID_1"}
+		config := Object{"language": "zh-CN", "url": "https://webhook.example/notify", "webhook_url": "https://" + kind + ".example/notify", "bot_token": "123456:fixture-not-real", "chat_id": "1", "sendkey": "sctp123tfixture", "key": "stored-config", "urls": "tgram://fixture", "app_id": "102030405", "client_secret": "qq-fixture-secret", "target_type": "group", "target_id": "GROUP_OPENID_1", "device_key": "fixture-device"}
 		code, channel := s.request(t, "POST", "/api/notifications", Object{"name": kind, "type": kind, "config": config, "group_ids": []string{}}, true)
 		expectStatus(t, code, 201, channel)
 		for _, language := range []string{"zh-CN", "en-US"} {
@@ -702,7 +704,7 @@ func TestAllNotificationProviders(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				text = form.Get("desp")
+				text = form.Get("title") + "\n" + form.Get("desp")
 			} else {
 				var payload Object
 				if err := json.Unmarshal([]byte(str(request, "body")), &payload); err != nil {
@@ -713,8 +715,8 @@ func TestAllNotificationProviders(t *testing.T) {
 					text = str(object(payload["content"]), "text")
 				case "discord", "qqbot":
 					text = str(payload, "content")
-				case "apprise":
-					text = str(payload, "body")
+				case "apprise", "bark":
+					text = str(payload, "title") + "\n" + str(payload, "body")
 				default:
 					text = str(payload, "text")
 				}
@@ -722,23 +724,16 @@ func TestAllNotificationProviders(t *testing.T) {
 					text = html.UnescapeString(text)
 				}
 			}
-			var expected, excluded []string
-			if language == "zh-CN" {
-				expected = []string{"测试通知", "故障", "状态：正常 -> 故障", "目标：https://example.com", "这是一条来自 Uptime Status 的测试通知。"}
-				excluded = []string{"Test notification", "State: UP -> DOWN"}
-			} else {
-				expected = []string{"Test notification", "State: UP -> DOWN", "Target: https://example.com", "This is a test notification from Uptime Status."}
-				excluded = []string{"测试通知", "状态：正常 -> 故障"}
+			title := "🔵 " + str(alertCopy[language], "test")
+			if kind == "telegram" {
+				title = "<b>" + title + "</b>"
 			}
-			for _, value := range expected {
-				if !strings.Contains(text, value) {
-					t.Fatalf("%s %s missing %q in %q", kind, language, value, text)
-				}
+			lines := strings.Split(text, "\n")
+			if len(lines) != 3 || lines[0] != title || lines[1] != notificationCopy[language]["testBody"] {
+				t.Fatalf("%s %s: unexpected message %q", kind, language, text)
 			}
-			for _, value := range excluded {
-				if strings.Contains(text, value) {
-					t.Fatalf("%s %s retained previous language %q", kind, language, text)
-				}
+			if _, err := time.Parse("01-02 15:04:05", lines[2]); err != nil {
+				t.Fatalf("%s %s: invalid time: %v", kind, language, err)
 			}
 		}
 	}

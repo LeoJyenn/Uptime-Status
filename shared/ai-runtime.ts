@@ -16,6 +16,8 @@ export interface AiRuntimeEntry extends AiHistoryPoint {
   settled: 'up' | 'down';
   announced: 'up' | 'down';
   alertPending: boolean;
+  /** Exact elapsed seconds at the first recovery observation, retained only while held. */
+  pendingRecoverySec?: number;
   day: { date: string; total: number; ok: number; latencyTotalMs: number } | null;
 }
 export interface AiRuntimeState {

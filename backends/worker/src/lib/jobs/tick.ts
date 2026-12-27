@@ -55,6 +55,7 @@ import { monitorNotificationEnabled } from '../../../../../shared/notification-p
 import { alertsSuppressed } from '../settings/maintenance';
 import { readAll } from '../settings/store';
 import { recordTickUsage } from '../settings/usage';
+import { recoveryDuration } from './alert-facts';
 import { commitTickWrites, TickLeaseLost, type TickWriteBatch } from './tick-commit';
 import { queueRouting } from '../queue/control';
 import { enqueueDueChecks } from '../queue/producer';
@@ -893,6 +894,7 @@ function transitionWrites(
           monitorId: monitor.id,
           status: transition.status,
           prevStatus: transition.prevStatus,
+          ...(transition.status === UP ? recoveryDuration(prev?.alert_state_since, nowSec) : {}),
           message,
           statusCode: next.code,
           latencyMs: next.v,
@@ -905,7 +907,17 @@ function transitionWrites(
 }
 
 function agentAlertEvent(alert: Awaited<ReturnType<typeof rollupAgentMetrics>>['alerts'][number]): NotifyEvent {
-  return { monitorName: alert.monitor.name, monitorTarget: alert.monitor.target, monitorType: 'agent', monitorId: alert.monitor.id, eventKey: alert.phase === 'liveness' ? `${alert.prevStatus}->${alert.status}` : `resource:${alert.rule}:${alert.phase}`, status: alert.status, prevStatus: alert.prevStatus, message: alert.message, at: alert.at, groupId: alert.monitor.group_id, notificationChannelIds: monitorNotificationIds(alert.monitor.options_json), notificationEnabled: monitorNotificationEnabled(alert.monitor.options_json) };
+  const { monitor } = alert;
+  return {
+    monitorName: monitor.name, monitorTarget: monitor.target, monitorType: 'agent', monitorId: monitor.id,
+    eventKey: alert.phase === 'liveness' ? `${alert.prevStatus}->${alert.status}` : `resource:${alert.rule}:${alert.phase}`,
+    ...(monitor.agent_id ? { barkAgentId: monitor.agent_id } : {}),
+    ...(alert.phase !== 'liveness' ? { resourceRule: alert.rule, resourceValue: alert.resourceValue, resourceThreshold: alert.resourceThreshold } : {}),
+    ...(alert.location ? { location: alert.location } : {}),
+    ...(alert.durationSec !== undefined ? { durationSec: alert.durationSec } : {}),
+    status: alert.status, prevStatus: alert.prevStatus, message: alert.message, at: alert.at, groupId: monitor.group_id,
+    notificationChannelIds: monitorNotificationIds(monitor.options_json), notificationEnabled: monitorNotificationEnabled(monitor.options_json),
+  };
 }
 
 export function applyMaintenanceToAlerts(
@@ -927,15 +939,24 @@ export function applyMaintenanceToAlerts(
     if (previous[monitor.id]?.last_alert_at !== undefined) entry.last_alert_at = previous[monitor.id].last_alert_at;
     const pending = previous[monitor.id]?.alert_pending === true;
     if (entry.st === UP) {
+      delete entry.alert_state_since;
       delete entry.alert_pending;
       delete entry.last_alert_at;
       continue;
+    }
+    // Keep the confirmed transition clock through retries, suppression and repeats.
+    // Never backfill a legacy outage from last_alert_at. Agents use their own rollup clock.
+    if (monitor.type !== 'agent') {
+      const prev = previous[monitor.id];
+      if (entry.st !== PENDING && entry.st !== settledMonitorStatus(prev)) entry.alert_state_since = now;
+      else if (prev?.alert_state_since !== undefined) entry.alert_state_since = prev.alert_state_since;
     }
     const canNotify = entry.st !== PENDING && entry.ts > 0 && entry.source_available !== false && monitorNotificationEnabled(monitor.options_json);
     const interval = monitorAlertPolicy(monitor, MAX_RETRIES).repeatIntervalSec;
     if (canNotify && entry.st !== PENDING && !notified.has(monitor.id) && !pending && interval > 0 && entry.last_alert_at !== undefined && now - entry.last_alert_at >= interval) {
       notifications.push({
         monitorName: monitor.name, monitorTarget: monitor.target, monitorType: monitor.type, monitorId: monitor.id,
+        ...(monitor.type === 'agent' && monitor.agent_id ? { barkAgentId: monitor.agent_id } : {}),
         status: entry.st, prevStatus: entry.st, message: entry.msg, at: now, eventKey: 'repeat',
         statusCode: entry.code, latencyMs: entry.v, groupId: monitor.group_id,
         notificationChannelIds: monitorNotificationIds(monitor.options_json), notificationEnabled: true,
@@ -960,6 +981,7 @@ export function applyMaintenanceToAlerts(
         message: entry.msg,
         at: now,
         eventKey: 'maintenance-ended',
+        ...(monitor.type === 'agent' && monitor.agent_id ? { barkAgentId: monitor.agent_id } : {}),
         statusCode: entry.code,
         latencyMs: entry.v,
         groupId: monitor.group_id,

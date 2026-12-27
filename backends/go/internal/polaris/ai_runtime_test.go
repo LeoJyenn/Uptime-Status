@@ -324,10 +324,13 @@ func TestAIRuntimeNotificationsAndHistory(t *testing.T) {
 	status.Store(503)
 	s.app.aiClient = &http.Client{Transport: aiRoundTrip(func(*http.Request) (*http.Response, error) {
 		body := `{"error":{"message":"fixture-runtime-key"}}`
+		header := http.Header{}
 		if status.Load() == 200 {
-			body = `{"choices":[{"message":{"content":"OK"}}]}`
+			header.Set("Content-Type", "text/event-stream")
+			// The default check consumes an OpenAI event stream, including its terminator.
+			body = `data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
 		}
-		return &http.Response{StatusCode: int(status.Load()), Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		return &http.Response{StatusCode: int(status.Load()), Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	channel := createChannel("Notify")
 	notification := Object{"id": "existing-channel", "active": true, "type": "webhook", "config": Object{"url": "https://notify.example"}, "group_ids": []string{"ordinary-group"}}

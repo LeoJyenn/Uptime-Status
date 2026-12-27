@@ -287,6 +287,7 @@ notifyRoutes.post('/api/notifications/:id/test', async (c) => {
 
   const copy = notificationCopy(channel.config.language);
   const event: NotifyEvent = {
+    isTest: true,
     monitorName: copy.testName,
     monitorTarget: 'https://example.com',
     monitorType: 'http',

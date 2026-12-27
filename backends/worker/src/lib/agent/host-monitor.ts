@@ -54,6 +54,7 @@ export async function checkHostAlerts(env: Env, now: number): Promise<void> {
     for (const alert of alerts) {
       if (await db.queryOne(hostSQL(db, 'SELECT event_key FROM agent_host_alerts WHERE agent_id=? AND event_key=?'), [agent.id, alert.key])) continue;
       const event: NotifyEvent = { agentId: String(agent.id), eventKind: 'agent_resource', eventKey: alert.key,
+        barkAgentId: String(agent.id), resourceRule: alert.key.split(':', 1)[0],
         monitorName: String(agent.name), monitorTarget: String(agent.name), monitorType: 'agent', status: 2,
         message: alert.message, at: now, groupId: agent.group_id == null ? null : String(agent.group_id) };
       const writes = await prepareNotificationOutbox(env, [event], now);

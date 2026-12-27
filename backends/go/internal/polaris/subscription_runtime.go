@@ -183,7 +183,16 @@ func subscriptionEvent(subscription, item Object, policy Object, from, to, event
 			group = str(item, "groupId")
 		}
 	}
-	return Object{"monitorId": id, "monitorName": name, "monitorTarget": target, "monitorType": "subscription_" + str(subscription, "category"), "eventKind": eventKind, "sourceType": "subscription", "subscriptionId": subscription["id"], "subscriptionItemId": itemID, "syncRevision": subscription["syncRevision"], "notificationEnabled": policy["notificationEnabled"], "notificationChannelIds": policy["notificationChannelIds"], "groupId": group, "status": subStatusNumber(to), "prevStatus": subStatusNumber(from), "at": at, "message": str(object(item["observation"]), "reason"), "eventKey": fmt.Sprintf("%v:%s:%d:%s", subscription["syncRevision"], id, at, to)}
+	event := Object{"monitorId": id, "monitorName": name, "monitorTarget": target, "monitorType": "subscription_" + str(subscription, "category"), "eventKind": eventKind, "sourceType": "subscription", "subscriptionId": subscription["id"], "subscriptionItemId": itemID, "syncRevision": subscription["syncRevision"], "notificationEnabled": policy["notificationEnabled"], "notificationChannelIds": policy["notificationChannelIds"], "groupId": group, "status": subStatusNumber(to), "prevStatus": subStatusNumber(from), "at": at, "message": str(object(item["observation"]), "reason"), "eventKey": fmt.Sprintf("%v:%s:%d:%s", subscription["syncRevision"], id, at, to)}
+	if item != nil {
+		event["latencyMs"] = object(item["observation"])["latencyMs"]
+	} else if eventKind == "subscription_sync" && to == "up" {
+		// The subscription still holds the runtime before the success reset.
+		if since := integer(object(subscription["runtime"]), "failureSince"); since > 0 && at > since {
+			event["durationSec"] = at - since
+		}
+	}
+	return event
 }
 
 func (a *App) queueSubscriptionEvent(tx *transaction, event Object) error {

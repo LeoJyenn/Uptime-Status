@@ -7,6 +7,7 @@ import type { Env } from '../../types';
 import { getDB } from '../db/factory';
 import { databaseIdentity } from '../db/setup-control';
 import type { ExternalRequestBudget } from '../http/request-budget';
+import { recoveryDuration } from '../jobs/alert-facts';
 import { prepareNotificationOutbox } from '../notification/dispatch';
 import type { NotifyEvent } from '../notification/message';
 import { loadPresentation } from '../presentation/store';
@@ -157,6 +158,7 @@ export async function runSubscription(env: Env, id: string, force = false, trans
   if (transition && subscription.notifications.sync.notificationEnabled && !(await alertsSuppressed(env, new Date(now * 1000))).suppressed) {
     syncEvents.push({ ...subscription.notifications.sync, subscriptionId: id, syncRevision: currentVersion, eventKind: 'subscription_sync', sourceType: 'subscription',
       subscriptionLastSuccessAt: runtime.lastSuccessAt, subscriptionAffectedItems: runtime.selectedCount,
+      ...(transition === 'up' ? recoveryDuration(subscription.runtime.failureSince ?? undefined, now) : {}),
       monitorId: `subscription-sync:${id}`, monitorName: subscription.name, monitorTarget: '', monitorType: 'subscription_sync', status: transition === 'up' ? 1 : 0, prevStatus: transition === 'up' ? 0 : 1,
       message: run.error ?? '', at: now, eventKey: `${currentVersion}:${runtime.failureSince ?? now}:${transition}` });
     runtime.announcedFailure = transition === 'down';

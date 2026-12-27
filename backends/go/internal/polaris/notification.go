@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -71,7 +70,7 @@ func notificationConfigError(kind string, config Object) string {
 				return "bark_server_invalid"
 			}
 		}
-		return ""
+		return barkOptionsError(config)
 	case "qqbot":
 		if code := required("app_id", "qqbot_app_id_required"); code != "" {
 			return code
@@ -110,6 +109,13 @@ func notificationConfigError(kind string, config Object) string {
 	}
 }
 
+// Retired options in saved channels must not resurface in the editor or
+// prevent an older client from saving its remaining settings.
+func dropLegacyNotificationOptions(config Object) {
+	delete(config, "style")
+	delete(config, "show_duration")
+}
+
 func (a *App) notificationRoutes() {
 	a.route("POST /api/notifications/resolve", false, a.notificationResolve)
 	a.route("GET /api/notifications", false, func(w http.ResponseWriter, r *http.Request) error {
@@ -125,6 +131,7 @@ func (a *App) notificationRoutes() {
 					channel[field] = value
 				}
 			}
+			dropLegacyNotificationOptions(object(channel["config"]))
 			channels = append(channels, channel)
 		}
 		respond(w, 200, Object{"channels": channels})
@@ -145,11 +152,8 @@ func (a *App) notificationRoutes() {
 		if channel == nil {
 			return failure("not_found", 404)
 		}
-		copy := notificationCopy[str(object(channel["config"]), "language")]
-		if copy == nil {
-			copy = notificationCopy["en-US"]
-		}
-		event := Object{"monitorName": copy["testName"], "monitorTarget": "https://example.com", "monitorType": "http", "status": 0, "prevStatus": 1, "message": copy["testBody"], "at": time.Now().Unix()}
+		copy := notificationCopy[alertLanguage(object(channel["config"]))]
+		event := Object{"isTest": true, "monitorName": copy["testName"], "monitorTarget": "https://example.com", "monitorType": "http", "status": 0, "prevStatus": 1, "message": copy["testBody"], "at": time.Now().Unix()}
 		result, err := a.sendNotification(r.Context(), channel, event)
 		if err != nil {
 			return err
@@ -245,9 +249,15 @@ func writeNotification(t *transaction, id string, row, input Object) error {
 			clean[k] = s
 		}
 	}
-	if code := notificationConfigError(str(row, "type"), clean); code != "" {
+	// Reject non-string Bark options rather than silently dropping them.
+	validate := clean
+	if row["type"] == "bark" {
+		validate = config
+	}
+	if code := notificationConfigError(str(row, "type"), validate); code != "" {
 		return failure(code, 400)
 	}
+	dropLegacyNotificationOptions(clean)
 	row["config"] = clean
 	if e := validateNotificationGroups(t, stringsOf(row["group_ids"])); e != nil {
 		return e
@@ -317,78 +327,6 @@ func formatCopy(template string, values map[string]string) string {
 
 var notificationZone = time.FixedZone("UTC+08:00", 8*60*60)
 
-func notificationTimestamp(epochSeconds int64) string {
-	return time.Unix(epochSeconds, 0).In(notificationZone).Format("2006-01-02 15:04:05 UTC-07:00")
-}
-
-func notificationMessage(event, config Object) (string, string) {
-	copy := notificationCopy[str(config, "language")]
-	if copy == nil {
-		copy = notificationCopy["en-US"]
-	}
-	if event["eventKind"] == "subscription_sync" {
-		titleKey, actionKey := "syncFailed", "syncActionFailed"
-		if integer(event, "status") == 1 {
-			titleKey, actionKey = "syncRecovered", "syncActionRecovered"
-		}
-		title := formatCopy(str(copy, titleKey), map[string]string{"name": str(event, "monitorName")})
-		last := "—"
-		if integer(event, "subscriptionLastSuccessAt") > 0 {
-			last = notificationTimestamp(integer(event, "subscriptionLastSuccessAt"))
-		}
-		lines := []string{title, formatCopy(str(copy, "syncLastSuccess"), map[string]string{"value": last}), formatCopy(str(copy, "syncAffected"), map[string]string{"value": fmt.Sprint(integer(event, "subscriptionAffectedItems"))})}
-		if str(event, "message") != "" {
-			lines = append(lines, formatCopy(str(copy, "detail"), map[string]string{"value": str(event, "message")}))
-		}
-		lines = append(lines, formatCopy(str(copy, "action"), map[string]string{"value": str(copy, actionKey)}), formatCopy(str(copy, "time"), map[string]string{"value": notificationTimestamp(integer(event, "at"))}))
-		return title, strings.Join(lines, "\n")
-	}
-	states := []string{str(copy, "down"), str(copy, "up"), str(copy, "warn")}
-	status := int(integer(event, "status"))
-	if status < 0 || status > 2 {
-		status = 2
-	}
-	template := str(copy, "headline")
-	transition := formatCopy(str(copy, "firstState"), map[string]string{"state": states[status]})
-	if event["prevStatus"] == nil {
-		template = str(copy, "firstHeadline")
-	} else {
-		previous := int(integer(event, "prevStatus"))
-		if previous < 0 || previous > 2 {
-			previous = 2
-		}
-		transition = states[previous] + " -> " + states[status]
-		if status == 1 && previous == 0 {
-			template = str(copy, "recovered")
-		}
-	}
-	title := formatCopy(template, map[string]string{"name": str(event, "monitorName"), "state": states[status]})
-	actionKey := "actionWarn"
-	if status == 0 {
-		actionKey = "actionDown"
-	} else if status == 1 {
-		actionKey = "actionUpCurrent"
-		if event["prevStatus"] != nil && (integer(event, "prevStatus") == 0 || integer(event, "prevStatus") == 2) {
-			actionKey = "actionUp"
-		}
-	}
-	lines := []string{title, formatCopy(str(copy, "target"), map[string]string{"value": str(event, "monitorTarget")}), formatCopy(str(copy, "type"), map[string]string{"value": str(event, "monitorType")}), formatCopy(str(copy, "state"), map[string]string{"value": transition})}
-	if str(event, "message") != "" {
-		lines = append(lines, formatCopy(str(copy, "detail"), map[string]string{"value": str(event, "message")}))
-	}
-	if code := integer(event, "statusCode"); code > 0 {
-		lines = append(lines, formatCopy(str(copy, "response"), map[string]string{"value": fmt.Sprint(code)}))
-	}
-	if value := event["latencyMs"]; value != nil {
-		latency := number(value)
-		if latency >= 0 && !math.IsNaN(latency) && !math.IsInf(latency, 0) {
-			lines = append(lines, formatCopy(str(copy, "latency"), map[string]string{"value": fmt.Sprintf("%.0f ms", math.Round(latency))}))
-		}
-	}
-	lines = append(lines, formatCopy(str(copy, "action"), map[string]string{"value": str(copy, actionKey)}))
-	lines = append(lines, formatCopy(str(copy, "time"), map[string]string{"value": notificationTimestamp(integer(event, "at"))}))
-	return title, strings.Join(lines, "\n")
-}
 func scrubNotificationText(message string, config Object, monitorTarget bool) string {
 	secrets := map[string]struct{}{}
 	redact := func(value string) {
@@ -494,6 +432,12 @@ func (a *App) sendNotification(ctx context.Context, channel, event Object) (Obje
 	return result, a.store.put(ctx, "delivery", str(delivery, "id"), delivery)
 }
 
+var (
+	slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+	// Discord content and ServerChan descriptions accept Markdown.
+	markdownEscape = strings.NewReplacer(`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "~", `\~`, "|", `\|`, "[", `\[`, "]", `\]`, "<", `\<`, ">", `\>`)
+)
+
 func notificationAttempt(ctx context.Context, channel, event Object) (Object, Object) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -501,10 +445,11 @@ func notificationAttempt(ctx context.Context, channel, event Object) (Object, Ob
 	config := object(channel["config"])
 	kind := str(channel, "type")
 	event = clone(event)
+	title, body := notificationMessage(event, config)
+	message := title + "\n" + body
 	targetValue := str(event, "monitorTarget")
 	event["monitorTarget"] = publicTarget(targetValue)
 	event["message"] = scrubNotificationText(str(event, "message"), Object{"url": targetValue}, true)
-	title, message := notificationMessage(event, config)
 	result := Object{"ok": false}
 	var e error
 	if kind == "qqbot" {
@@ -517,34 +462,30 @@ func notificationAttempt(ctx context.Context, channel, event Object) (Object, Ob
 		switch kind {
 		case "telegram":
 			target = "https://api.telegram.org/bot" + str(config, "bot_token") + "/sendMessage"
-			payload = Object{"chat_id": config["chat_id"], "text": html.EscapeString(message), "parse_mode": "HTML", "disable_web_page_preview": true}
+			payload = Object{"chat_id": config["chat_id"], "text": "<b>" + html.EscapeString(title) + "</b>\n" + html.EscapeString(body), "parse_mode": "HTML", "disable_web_page_preview": true}
 		case "feishu":
 			target = str(config, "webhook_url")
 			payload = Object{"msg_type": "text", "content": Object{"text": message}}
 		case "slack":
 			target = str(config, "webhook_url")
-			payload = Object{"text": message, "unfurl_links": false, "unfurl_media": false}
+			payload = Object{"text": slackEscape.Replace(message), "mrkdwn": false, "unfurl_links": false, "unfurl_media": false}
 		case "discord":
 			target = str(config, "webhook_url")
-			runes := []rune(message)
-			if len(runes) > 2000 {
-				message = string(runes[:2000])
-			}
-			payload = Object{"content": message}
+			payload = Object{"content": truncateRunes(markdownEscape.Replace(message), 2000), "allowed_mentions": Object{"parse": []string{}}}
 		case "apprise":
 			target = strings.TrimRight(str(config, "url"), "/")
 			severity := "info"
-			switch integer(event, "status") {
-			case 0:
+			switch alertPhase(event) {
+			case "fault":
 				severity = "failure"
-			case 2:
+			case "warn":
 				severity = "warning"
-			case 1:
-				if event["prevStatus"] != nil && integer(event, "prevStatus") == 0 {
+			case "recovery":
+				if event["prevStatus"] != nil && (integer(event, "prevStatus") == 0 || integer(event, "prevStatus") == 2) {
 					severity = "success"
 				}
 			}
-			payload = Object{"title": title, "body": message, "type": severity}
+			payload = Object{"title": title, "body": body, "type": severity}
 			if key := str(config, "key"); key != "" {
 				target += "/" + url.PathEscape(key)
 			} else {
@@ -557,22 +498,14 @@ func notificationAttempt(ctx context.Context, channel, event Object) (Object, Ob
 				target = "https://" + match[1] + ".push.ft07.com/send/" + url.PathEscape(key) + ".send"
 			}
 			contentType = "application/x-www-form-urlencoded"
-			raw = []byte(url.Values{"title": {title}, "desp": {message}}.Encode())
+			raw = []byte(url.Values{"title": {title}, "desp": {markdownEscape.Replace(body)}}.Encode())
 		case "bark":
-			// Defaults are deliberately loud: critical level sounds through
-			// silent mode / Do Not Disturb, with the healthnotification tone.
 			server := strings.TrimRight(strings.TrimSpace(str(config, "server")), "/")
 			if server == "" {
 				server = "https://api.day.app"
 			}
 			target = server + "/" + url.PathEscape(strings.TrimSpace(str(config, "device_key")))
-			payload = Object{"title": title, "body": message, "level": "critical", "sound": "healthnotification"}
-			if group := strings.TrimSpace(str(config, "group")); group != "" {
-				payload["group"] = group
-			}
-			if icon := strings.TrimSpace(str(config, "icon")); icon != "" {
-				payload["icon"] = icon
-			}
+			payload = barkPayload(event, config, title, body)
 		case "webhook":
 			target = str(config, "url")
 			state := map[int64]string{0: "down", 1: "up", 2: "warn"}[integer(event, "status")]
@@ -625,11 +558,11 @@ func notificationAttempt(ctx context.Context, channel, event Object) (Object, Ob
 								e = fmt.Errorf("telegram_not_ok: %s", str(data, "description"))
 							}
 						case "bark":
-						code, ok := data["code"].(float64)
-						if !ok || code != 200 {
-							e = fmt.Errorf("bark_not_ok: %s", str(data, "message"))
-						}
-					case "feishu", "serverchan":
+							code, ok := data["code"].(float64)
+							if !ok || code != 200 {
+								e = fmt.Errorf("bark_not_ok: %s", str(data, "message"))
+							}
+						case "feishu", "serverchan":
 							code, ok := data["code"].(float64)
 							if !ok || code != 0 {
 								e = fmt.Errorf("%s_not_ok: %s", kind, str(data, "msg")+str(data, "message"))
@@ -903,6 +836,9 @@ func (a *App) queueNotifications(t *transaction, m, live Object) (bool, error) {
 		}
 		id := uuid()
 		event := Object{"monitorId": m["id"], "monitorName": m["name"], "monitorTarget": m["target"], "monitorType": m["type"], "status": live["st"], "prevStatus": live["prev_st"], "message": live["msg"], "statusCode": live["code"], "latencyMs": live["v"], "at": live["ts"]}
+		for key, value := range object(live["alertFacts"]) {
+			event[key] = value
+		}
 		if ai {
 			event["aiModelId"], event["aiRevision"], event["aiChannelRevision"] = m["_aiModelId"], m["revision"], m["_aiChannelRevision"]
 			id = "ai:" + str(m, "_aiModelId") + ":" + str(live, "runId") + ":" + str(channel, "id")

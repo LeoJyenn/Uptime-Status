@@ -47,6 +47,7 @@ import { groupsApi } from '../groups/api';
 import type { MonitorGroup } from '../groups/types';
 import { monitorsApi } from '../monitors/api';
 import { StatusPill } from '../monitors/MonitorIndicators';
+import { BarkSettings, barkOrigin, initialBarkConfig } from './BarkSettings';
 import { ProviderLogo } from './ProviderLogo';
 import { NotificationScope, defaultChannelScope } from './NotificationScope';
 import { NOTIFICATION_META, notificationFieldRequired } from './providers';
@@ -544,14 +545,9 @@ function ChannelForm({
     if (!open) return;
     setSaving(false);
     const nextType = channel?.type ?? initialType ?? 'telegram';
-    const defaults: Record<string, string> = {};
-    for (const f of NOTIFICATION_META[nextType].fields) {
-      if (f.options?.length) defaults[f.key] = f.options[0].value;
-      else if (f.defaultValue) defaults[f.key] = f.defaultValue;
-    }
     setName(channel?.name ?? '');
     setType(nextType);
-    setConfig(channel ? { ...defaults, ...channel.config } : defaults);
+    setConfig(initialChannelConfig(nextType, channel?.config));
     setLanguage(resolveNotificationLanguage(channel ? channel.config.language : locale));
     setGroupIds(channel ? scopeIds(channel) : []);
     setScope({ event_kinds: channel?.event_kinds ?? ['monitor_state', 'ai_state', 'agent_resource'], source_types: channel?.source_types ?? ['local'] });
@@ -561,9 +557,11 @@ function ChannelForm({
 
   const meta = NOTIFICATION_META[type];
   const missing = meta.fields.filter((f) => notificationFieldRequired(type, f.key, config) && !(config[f.key] ?? '').trim());
-  const canSave = Boolean(name.trim()) && missing.length === 0 && !saving;
+  const panelOrigin = type === 'bark' ? barkOrigin(config.panel_origin) : '';
+  const canSave = Boolean(name.trim()) && missing.length === 0 && panelOrigin !== null && !saving;
 
   async function save() {
+    if (!canSave) return;
     setSaving(true);
     setError(null);
     try {
@@ -578,6 +576,10 @@ function ChannelForm({
         ...scope,
         active: active ? 1 : 0,
       };
+      if (type === 'bark') {
+        if (panelOrigin) payload.config.panel_origin = panelOrigin;
+        else delete payload.config.panel_origin;
+      }
       if (channel) await notificationsApi.updateNotification(channel.id, payload);
       else await notificationsApi.createNotification(payload);
       onSaved(session);
@@ -628,13 +630,8 @@ function ChannelForm({
             description={channel ? undefined : t('notify.typeLocked')}
             onChange={(e) => {
               const nextType = e.target.value as NotificationType;
-              const defaults: Record<string, string> = {};
-              for (const f of NOTIFICATION_META[nextType].fields) {
-                if (f.options?.length) defaults[f.key] = f.options[0].value;
-                else if (f.defaultValue) defaults[f.key] = f.defaultValue;
-              }
               setType(nextType);
-              setConfig(defaults);
+              setConfig(initialChannelConfig(nextType));
             }}
           >
             {(item) => <SelectItem key={item.type} textValue={item.label}>{item.label}</SelectItem>}
@@ -676,6 +673,10 @@ function ChannelForm({
               />
             )
           ))}
+
+          {type === 'bark' ? (
+            <BarkSettings key={session} config={config} origin={panelOrigin} disabled={saving} onChange={setConfig} />
+          ) : null}
 
           <Select
             items={messageLanguages}
@@ -794,6 +795,15 @@ function ChannelForm({
       </DrawerContent>
     </Drawer>
   );
+}
+
+function initialChannelConfig(type: NotificationType, saved?: Record<string, string>) {
+  const defaults: Record<string, string> = {};
+  for (const f of NOTIFICATION_META[type].fields) {
+    if (f.options?.length) defaults[f.key] = f.options[0].value;
+    else if (f.defaultValue) defaults[f.key] = f.defaultValue;
+  }
+  return { ...defaults, ...(type === 'bark' ? initialBarkConfig(saved) : saved) };
 }
 
 function ChannelRow({ c, stat, busy, groupName, toggleActive, test, onEdit, onDelete }: {

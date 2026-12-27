@@ -1,3 +1,4 @@
+import { validBarkOptions } from './bark';
 import type { Env, NotificationScope } from '../../types';
 import { D1Adapter } from '../db/d1';
 import { getDB } from '../db/factory';
@@ -354,6 +355,7 @@ export function validateConfig(
 
     case 'bark': {
       if (!config.device_key?.trim()) return 'bark_key_required';
+      if (!validBarkOptions(config)) return 'bark_options_invalid';
       // Server is optional (defaults to the official Bark service); when set it
       // must be https because the device key travels in the request path.
       // 服务器可选（默认官方 Bark 服务）；填写时必须是 https，因为 device key 在请求路径中。

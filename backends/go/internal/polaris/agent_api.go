@@ -540,6 +540,11 @@ func (a *App) evaluateAgentAlerts(ctx context.Context, m, machine Object, result
 			current = Object{"since": nil, "active": false}
 		}
 		threshold := number(rule["threshold"])
+		// Keep the numeric sample and the same state object evaluated below;
+		// never parse a machine-supplied message as an alert measurement.
+		if readings := object(m["_alertReadings"]); readings != nil {
+			readings[resource] = Object{"state": current, "value": value, "threshold": threshold, "wasActive": current["active"], "reportedAt": now}
+		}
 		if !fresh {
 			if boolean(current["active"]) {
 				result.Status = 2
@@ -552,6 +557,9 @@ func (a *App) evaluateAgentAlerts(ctx context.Context, m, machine Object, result
 				current["since"] = now
 			}
 			if now-integer(current, "since") >= integer(rule, "duration_sec") {
+				if !boolean(current["active"]) {
+					current["activated_at"] = now
+				}
 				current["active"] = true
 			}
 		} else if !boolean(current["active"]) || value < threshold*number(rule["recovery_pct"])/100 {

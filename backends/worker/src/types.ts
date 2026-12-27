@@ -324,6 +324,8 @@ export interface LiveEntry extends ProbeResultDetails {
   successes?: number;
   alert_observed_at?: number;
   last_alert_at?: number;
+  /** Confirmed DOWN/WARN transition, independent of repeat and maintenance delivery times. */
+  alert_state_since?: number;
   source_available?: boolean;
   /** unix seconds of the last observation the agent actually completed. / Agent 实际完成的最近观测的 Unix 秒数。 */
   source_last_observed_at?: number;

@@ -934,7 +934,8 @@
       "qqbot_target_id_required": "Um OpenID ou ID de canal de destino é obrigatório",
       "qqbot_target_id_invalid": "O ID de destino pode conter apenas letras, números, sublinhados e hífens",
       "bark_key_required": "A device key do Bark é obrigatória",
-      "bark_server_invalid": "O servidor Bark deve começar com https://"
+      "bark_server_invalid": "O servidor Bark deve começar com https://",
+      "bark_options_invalid": "Confira as configurações avançadas do Bark e o endereço do painel."
     },
     "typeSlack": "Slack",
     "typeDiscord": "Discord",
@@ -1024,7 +1025,7 @@
     "qqbotTargetId": "ID de destino",
     "qqbotTargetIdHint": "Informe o group_openid, openid do usuário ou channel_id",
     "typeBark": "Bark",
-    "barkHint": "Envia alertas críticos para o app Bark no iOS (toca mesmo no silencioso / Não Perturbe).",
+    "barkHint": "Envia notificações ao Bark no iOS. Com sua permissão, os alertas críticos tocam mesmo nos modos Silencioso e Foco.",
     "barkServer": "Servidor",
     "barkServerHint": "Serviço oficial por padrão, ou seu servidor Bark próprio (https)",
     "barkDeviceKey": "Device Key",
@@ -1032,7 +1033,28 @@
     "barkGroup": "Grupo",
     "barkGroupHint": "Opcional: grupo de notificações do Bark",
     "barkIcon": "URL do ícone",
-    "barkIconHint": "Opcional: URL de ícone personalizado"
+    "barkIconHint": "Opcional: URL de ícone personalizado",
+    "bark": {
+      "advanced": "Configurações avançadas",
+      "fault_level": "Nível da falha",
+      "fault_sound": "Som de falha",
+      "recovery_level": "Nível da recuperação",
+      "recovery_sound": "Som de recuperação",
+      "critical": "Crítico",
+      "timeSensitive": "Sensível ao tempo",
+      "active": "Ativo",
+      "passive": "Passivo",
+      "healthnotification": "Notificação de saúde",
+      "bell": "Sino",
+      "chime": "Carrilhão",
+      "default": "Padrão",
+      "auto_group": "Agrupar automaticamente",
+      "groupOverride": "O grupo informado acima tem prioridade.",
+      "openDetails": "Toque para ver detalhes",
+      "panel_origin": "Endereço do painel",
+      "originHint": "Formato: https://host[:porta]. Deixe em branco para desativar os links.",
+      "originInvalid": "Informe apenas o host HTTPS e, se quiser, a porta."
+    }
   },
   "agents": {
     "editTitle": "Editar Agent",
