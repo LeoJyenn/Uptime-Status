@@ -99,21 +99,23 @@ export function LoginPage() {
     return DEFAULT_REDIRECT;
   })();
 
-  // Already signed in: skip the form. Covers the Back button after a login and
-  // a revisited bookmarked /login.
-  // 已登录时跳过表单，覆盖登录后后退及再次打开登录书签的情况。
+  // Navigation runs after render. Keep the loader (and the current title)
+  // until we know the visitor actually needs the sign-in form.
+  // 跳转在渲染后执行，只有确认需要登录时才显示表单和登录页标题。
+  const showLogin = session?.authenticated === false && !session.needsSetup;
   useEffect(() => {
-    if (session?.authenticated) navigate(from, { replace: true });
+    if (session?.authenticated && !session.needsSetup) navigate(from, { replace: true });
   }, [session, navigate, from]);
 
   /** Per-page tab title, restored on unmount. / 页面标题，卸载时恢复。 */
   useEffect(() => {
+    if (!showLogin) return;
     const previous = document.title;
     document.title = `${t('login.title')} · ${PROJECT_NAME}`;
     return () => {
       document.title = previous;
     };
-  }, [t]);
+  }, [t, showLogin]);
 
   /*
     A deployment with no account yet.
@@ -133,7 +135,7 @@ export function LoginPage() {
     或改变不同渲染之间的 Hook 列表。
   */
   if (session?.needsSetup) return <Navigate to="/setup" replace state={location.state} />;
-  if (!session) return <AuthSplash />;
+  if (!showLogin) return <AuthSplash />;
 
   async function signInExternally() {
     if (busy) return;

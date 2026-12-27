@@ -70,7 +70,7 @@ export function PageNavButtons() {
     { to: '/', label: t('navbar.statusPage'), icon: <Globe size={17} />, active: kind === 'monitor' || pathname === '/' || pathname.startsWith('/status/'), show: true },
     { to: '/servers', label: t('navbar.servers'), icon: <Server size={17} />, active: onServers, show: presentation?.agentEnabled === true, prefetch: prefetchServersPage },
     { to: '/ai', label: t('navbar.aiModels'), icon: <Bot size={17} />, active: kind === 'ai' || pathname === '/ai' || pathname.startsWith('/ai/'), show: presentation?.aiEnabled === true, prefetch: prefetchAiPage },
-    { to: '/login', label: t('navbar.adminLogin'), icon: <LogIn size={17} />, active: pathname === '/login' || pathname === '/setup' || pathname.startsWith('/admin'), show: true },
+    { to: '/admin', label: t('navbar.adminLogin'), icon: <LogIn size={17} />, active: pathname === '/login' || pathname === '/setup' || pathname.startsWith('/admin'), show: true },
   ];
   return (
     <>

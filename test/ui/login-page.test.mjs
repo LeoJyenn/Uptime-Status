@@ -58,10 +58,25 @@ const walk = (node, out = []) => {
 };
 const text = node => (node.props?.children ?? []).flat(Infinity).filter(value => typeof value === 'string').join('');
 
-function render(mode) {
-  session = { authenticated: false, needsSetup: false, externalAuth: mode ? { mode } : null };
+function renderSession(next) {
+  session = next;
   cursor = 0;
   return walk(LoginPage());
+}
+
+function render(mode) {
+  return renderSession({ authenticated: false, needsSetup: false, externalAuth: mode ? { mode } : null });
+}
+
+{
+  // Effects have not run yet: even this first render must never mount the form.
+  assert.equal(renderSession(null)[0].type, 'AuthSplash');
+  const signedIn = renderSession({ authenticated: true, needsSetup: false });
+  assert.equal(signedIn.some(node => node.type === 'form'), false, 'no login flash before redirect');
+  assert.equal(signedIn[0].type, 'AuthSplash');
+  const setup = renderSession({ authenticated: false, needsSetup: true })[0];
+  assert.equal(setup.type, 'Navigate');
+  assert.equal(setup.props.to, '/setup');
 }
 
 {
