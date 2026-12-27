@@ -438,7 +438,6 @@ function PublicPageLauncher() {
   const directLink = (
     <a
       href={primary.href}
-      target="_blank"
       rel="noopener noreferrer"
       aria-label={label}
       title={`${label} (${primary.href})`}
@@ -457,7 +456,6 @@ function PublicPageLauncher() {
           <DropdownItem
             key={page.href}
             href={page.href}
-            target="_blank"
             rel="noopener noreferrer"
             startContent={<Icon size={15} className="shrink-0 text-[var(--polaris-ink-3)]" />}
             endContent={
