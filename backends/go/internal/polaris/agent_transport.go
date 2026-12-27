@@ -12,12 +12,15 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var binaryPattern = regexp.MustCompile(`^status-agent-(?:(\d+\.\d+\.\d+)-)?(linux-x86_64|linux-aarch64|windows-x86_64|darwin-x86_64|darwin-aarch64)(\.exe)?$`)
+var binaryPattern = regexp.MustCompile(`^status-agent-(?:(\d+\.\d+\.\d+)-)?([a-z0-9_]+-[a-z0-9_]+)(\.exe)?$`)
 
 func (a *App) agentDownload(w http.ResponseWriter, r *http.Request) error {
 	file := r.PathValue("file")
 	match := binaryPattern.FindStringSubmatch(file)
-	if match == nil || (match[2] == "windows-x86_64") != (match[3] == ".exe") {
+	if match == nil {
+		return failure("unsupported_platform", 422)
+	}
+	if ext, ok := agentPlatformExtensions[match[2]]; !ok || match[3] != ext {
 		return failure("unsupported_platform", 422)
 	}
 	mirror, err := a.githubMirror(r.Context())
@@ -541,6 +544,9 @@ func (a *App) agentConfigExchange(w http.ResponseWriter, r *http.Request) error 
 		return failure("agent_config_invalid", 400)
 	}
 	for _, key := range []string{"config_path", "executable_path"} {
+		if path, present := installation[key]; present && path == nil {
+			installation[key] = ""
+		}
 		if _, ok := installation[key].(string); !ok {
 			return failure("agent_config_invalid", 400)
 		}
@@ -553,7 +559,12 @@ func (a *App) agentConfigExchange(w http.ResponseWriter, r *http.Request) error 
 	if b["revision"] != nil && (!regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(str(b, "revision"))) {
 		return failure("agent_config_invalid", 400)
 	}
+	report := object(b["keepalive"])
+	if b["keepalive"] != nil && !validKeepaliveReport(report) {
+		return failure("agent_config_invalid", 400)
+	}
 	var result Object
+	var pending any
 	var capabilities []string
 	e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 		id := str(agent, "id")
@@ -595,6 +606,12 @@ func (a *App) agentConfigExchange(w http.ResponseWriter, r *http.Request) error 
 			}
 			row["error"] = b["error"]
 		}
+		if report != nil {
+			pending, e = t.exchangeKeepalive(agent, live, report)
+			if e != nil {
+				return e
+			}
+		}
 		result = row
 		return t.put("runtime_config", id, row)
 	})
@@ -614,6 +631,15 @@ func (a *App) agentConfigExchange(w http.ResponseWriter, r *http.Request) error 
 		desired = Object{"revision": result["desired_revision"], "config": runtimeConfigForCapabilities(config, capabilities)}
 	}
 	response := Object{"ok": true, "runtime_config": desired}
+	if report != nil || contains(capabilities, keepaliveCapability) {
+		response["keepalive"] = nil
+		if settings["security.allowAgentCommands"] != true {
+			response["keepalive_allowed"] = false
+		} else if supportsKeepalive(capabilities) {
+			response["keepalive_allowed"] = true
+			response["keepalive"] = pending
+		}
+	}
 	if contains(capabilities, directMonitorProbeCapability) {
 		monitor, err := a.agentMonitorConfig(r.Context(), agent, capabilities)
 		if err != nil {

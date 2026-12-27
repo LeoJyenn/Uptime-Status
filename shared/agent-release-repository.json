@@ -1,3 +1,11 @@
 {
-  "repository": "LeoJyenn/Status-Agent"
+  "repository": "LeoJyenn/Status-Agent",
+  "platforms": {
+    "linux-x86_64": "",
+    "linux-aarch64": "",
+    "linux-armv7": "",
+    "windows-x86_64": ".exe",
+    "darwin-x86_64": "",
+    "darwin-aarch64": ""
+  }
 }

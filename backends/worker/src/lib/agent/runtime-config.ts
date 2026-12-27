@@ -9,6 +9,7 @@ import { DIRECT_LATENCY_CAPABILITY } from '../../../../../shared/agent-latency';
 import { agentLatencyConfig } from './direct-latency';
 import { DIRECT_MONITOR_PROBE_CAPABILITY } from '../../../../../shared/agent-monitor-probes';
 import { agentMonitorConfig } from './direct-monitor-probes';
+import { agentCapabilities, exchangeKeepalive, validKeepaliveReport, type KeepaliveLive } from './keepalive';
 
 type Row = { agent_id: string; desired_json: string | null; desired_revision: string | null; reported_json: string | null; applied_revision: string | null; last_error: string | null };
 type Report = { config: AgentRuntimeConfig; installation: AgentInstallationInfo };
@@ -87,18 +88,20 @@ export async function handleAgentConfigurationExchange(c: Context<{ Bindings: En
   if (!input || !config || !(input.revision === null || typeof input.revision === 'string' && /^[a-f0-9]{32}$/.test(input.revision)) ||
     !installation || typeof installation !== 'object' || Array.isArray(installation) ||
     !(installation.service_tier === null || typeof installation.service_tier === 'string' && installation.service_tier.length <= 64) ||
-    typeof installation.config_path !== 'string' || installation.config_path.length > 1024 ||
-    typeof installation.executable_path !== 'string' || installation.executable_path.length > 1024 ||
+    !(installation.config_path === null || typeof installation.config_path === 'string' && installation.config_path.length <= 1024) ||
+    !(installation.executable_path === null || typeof installation.executable_path === 'string' && installation.executable_path.length <= 1024) ||
     typeof installation.auto_update_supported !== 'boolean' ||
     !(input.error === undefined || input.error === null || typeof input.error === 'string' && input.error.length <= 512)) return c.json({ error: 'agent_config_invalid' }, 400);
+  const keepalive = input.keepalive ?? null;
+  if (keepalive !== null && !validKeepaliveReport(keepalive)) return c.json({ error: 'agent_config_invalid' }, 400);
   const report: Report = { config, installation: {
-    service_tier: installation.service_tier as string | null, config_path: installation.config_path,
-    executable_path: installation.executable_path, auto_update_supported: installation.auto_update_supported,
+    service_tier: installation.service_tier, config_path: installation.config_path ?? '',
+    executable_path: installation.executable_path ?? '', auto_update_supported: installation.auto_update_supported,
   } };
   const reported = JSON.stringify(report);
   const previous = await rowFor(c.env, agent.id);
-  const live = await db.queryOne<{ probe_capabilities: string | null }>(`SELECT probe_capabilities FROM machine_live WHERE agent_id=${pg ? '$1' : '?'}`, [agent.id]);
-  const capabilities: string[] = JSON.parse(live?.probe_capabilities ?? '[]');
+  const live = await db.queryOne<KeepaliveLive>(`SELECT probe_capabilities,reported_at,report_interval_secs FROM machine_live WHERE agent_id=${pg ? '$1' : '?'}`, [agent.id]);
+  const capabilities = agentCapabilities(live);
   const directLatency = capabilities.includes(DIRECT_LATENCY_CAPABILITY);
   const directMonitor = capabilities.includes(DIRECT_MONITOR_PROBE_CAPABILITY);
   if (directMonitor && input.monitor_targets_version !== undefined && typeof input.monitor_targets_version !== 'string') return c.json({ error: 'agent_config_invalid' }, 400);
@@ -116,14 +119,19 @@ export async function handleAgentConfigurationExchange(c: Context<{ Bindings: En
     [agent.id, reported, applied, error, Math.floor(Date.now() / 1000)]);
   }
   const latest = changed ? await rowFor(c.env, agent.id) : previous;
-  const desired = latest?.desired_revision && latest.desired_revision !== applied && latest.desired_json && await commandsEnabled(c.env)
-    ? { revision: latest.desired_revision, config: agentRuntimeConfigForCapabilities(parseAgentRuntimeConfig(JSON.parse(latest.desired_json))!, capabilities) } : null;
+  const negotiated = keepalive !== null || capabilities.includes('cpu_keepalive_v1');
+  const pending = latest?.desired_revision && latest.desired_revision !== applied && latest.desired_json;
+  const enabled = (negotiated || !!pending) && await commandsEnabled(c.env, negotiated);
+  const desired = pending && enabled
+    ? { revision: latest.desired_revision, config: agentRuntimeConfigForCapabilities(parseAgentRuntimeConfig(JSON.parse(pending))!, capabilities) } : null;
+  const response = { ok: true, runtime_config: desired, ...(negotiated
+    ? await exchangeKeepalive(c.env, agent, live, capabilities, keepalive, enabled) : {}) };
   const monitor = directMonitor ? await agentMonitorConfig(c.env, agent, capabilities) : undefined;
   const monitorConfig = monitor && (input.monitor_targets_version === monitor.monitor_targets_version
     ? { monitor_targets_version: monitor.monitor_targets_version, monitor_targets_unchanged: true } : monitor);
-  if (!directLatency) return c.json({ ok: true, runtime_config: desired, ...monitorConfig });
+  if (!directLatency) return c.json({ ...response, ...monitorConfig });
   const latency = await agentLatencyConfig(c.env, agent, capabilities);
-  return c.json({ ok: true, runtime_config: desired, ...monitorConfig, ...(input.latency_targets_version === latency.latency_targets_version
+  return c.json({ ...response, ...monitorConfig, ...(input.latency_targets_version === latency.latency_targets_version
     ? { latency_targets_version: latency.latency_targets_version, latency_targets_unchanged: true }
     : latency) });
 }

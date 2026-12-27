@@ -337,7 +337,7 @@ function AgentDetailContent() {
   const pageActions = !preview.isPreview ? (
     <TimedRefresh
       interval={refreshInterval}
-      busy={loading || busy !== null || editOpen || commandsOpen || editingMonitor !== null}
+      busy={loading || busy !== null || editOpen || editingMonitor !== null}
       onRefresh={async (manual) => {
         if (!manual && requestRef.current) return;
         await load(!manual, true);

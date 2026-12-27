@@ -5,6 +5,7 @@ import { deleteAgent, invalidateAgentTokenCache } from './registry';
 import { randomToken } from '../auth/service';
 import { loadFleetWithSummary } from './fleet';
 import { handleGetAgentConfiguration, handleSaveAgentConfiguration } from './runtime-config';
+import { handleAgentKeepalive } from './keepalive';
 import { agentPresentationEnabled } from '../presentation/store';
 import { invalidateVisibilityRevisionCache, visibilityRevisionWrite } from '../public/cache';
 import { invalidateConfig } from '../monitor/store';
@@ -15,6 +16,8 @@ import { agentReleaseFailureReason, latestAgentRelease } from './release';
 export const agentRoutes = new Hono<{ Bindings: Env }>();
 agentRoutes.get('/api/admin/agents/:id/config', handleGetAgentConfiguration);
 agentRoutes.put('/api/admin/agents/:id/config', handleSaveAgentConfiguration);
+agentRoutes.get('/api/admin/agents/:id/keepalive', handleAgentKeepalive);
+agentRoutes.put('/api/admin/agents/:id/keepalive', handleAgentKeepalive);
 
 agentRoutes.post('/api/admin/agents/check-update', async c => {
   c.header('cache-control', 'private, no-store');

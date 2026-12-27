@@ -3,10 +3,7 @@ import { normalizeGitHubMirror, rewriteGitHubUrl, unwrapGitHubMirrorUrl } from '
 import { validateSubscriptionDestination } from '../subscriptions/egress';
 
 export const AGENT_RELEASE_REPOSITORY = source.repository;
-export const PROBE_PLATFORMS: Record<string, string> = {
-  'linux-x86_64': '', 'linux-aarch64': '', 'windows-x86_64': '.exe',
-  'darwin-x86_64': '', 'darwin-aarch64': '',
-};
+export const PROBE_PLATFORMS: Readonly<Record<string, string>> = source.platforms;
 export interface AgentPlatform { key: string; file: string; size: number; sha256: string; version: string }
 export interface AgentManifest { repository: string; tag: string; version: string; platforms: AgentPlatform[] }
 const cachedByMirror = new Map<string, { value: AgentManifest; until: number; checkedAt: number }>();

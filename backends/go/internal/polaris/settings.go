@@ -416,7 +416,7 @@ func (a *App) settingsRoutes() {
 				}
 				s[k] = v
 			}
-			return t.put("config", "settings", s)
+			return t.saveCommandSettings(s, b["security.allowAgentCommands"] == false)
 		})
 		if e != nil {
 			return e
@@ -446,7 +446,7 @@ func (a *App) settingsRoutes() {
 				s = Object{}
 			}
 			delete(s, key)
-			return t.put("config", "settings", s)
+			return t.saveCommandSettings(s, key == "security.allowAgentCommands")
 		})
 		if e != nil {
 			return e

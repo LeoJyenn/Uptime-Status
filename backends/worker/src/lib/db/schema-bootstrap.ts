@@ -463,7 +463,7 @@ export const BOOTSTRAP_FILES: readonly BootstrapFile[] = [
     name: "0050_ai_presentation.sql",
     statements: [
       "UPDATE presentation_state SET config_json=json_set(config_json,\n  '$.aiEnabled',json(CASE WHEN EXISTS(SELECT 1 FROM ai_channels) THEN 'true' ELSE 'false' END),\n  '$.aiOnMonitorPage',json('true'),\n  '$.pages.ai',json('{\"theme\":null,\"themeOptions\":{}}')),\n  revision='ai-pages-'||revision WHERE id='main'",
-      "INSERT INTO presentation_state(id,config_json,revision,updated_at)\nSELECT 'main','{\"agentEnabled\":false,\"aiEnabled\":true,\"aiOnMonitorPage\":true,\"workerService\":\"uptime-polaris\",\"domains\":[],\"pages\":{\"monitor\":{\"theme\":null,\"themeOptions\":{}},\"agent\":{\"theme\":null,\"themeOptions\":{}},\"ai\":{\"theme\":null,\"themeOptions\":{}}}}','ai-pages-initial',0\nWHERE EXISTS(SELECT 1 FROM ai_channels) AND NOT EXISTS(SELECT 1 FROM presentation_state WHERE id='main')",
+      "INSERT INTO presentation_state(id,config_json,revision,updated_at)\nSELECT 'main','{\"agentEnabled\":false,\"aiEnabled\":true,\"aiOnMonitorPage\":true,\"workerService\":\"uptime-status\",\"domains\":[],\"pages\":{\"monitor\":{\"theme\":null,\"themeOptions\":{}},\"agent\":{\"theme\":null,\"themeOptions\":{}},\"ai\":{\"theme\":null,\"themeOptions\":{}}}}','ai-pages-initial',0\nWHERE EXISTS(SELECT 1 FROM ai_channels) AND NOT EXISTS(SELECT 1 FROM presentation_state WHERE id='main')",
     ],
   },
   {
@@ -737,6 +737,12 @@ export const BOOTSTRAP_FILES: readonly BootstrapFile[] = [
       "INSERT INTO notifications_new\n  (id, name, type, config_json, active, created_at, updated_at, event_kinds, source_types, ai_channel_ids, subscription_ids)\n  SELECT id, name, type, config_json, active, created_at, updated_at, event_kinds, source_types, ai_channel_ids, subscription_ids\n  FROM notifications",
       "DROP TABLE notifications",
       "ALTER TABLE notifications_new RENAME TO notifications",
+    ],
+  },
+  {
+    name: "0074_agent_keepalive.sql",
+    statements: [
+      "CREATE TABLE IF NOT EXISTS agent_keepalive (\n  agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,\n  reported_json TEXT NOT NULL,\n  reported_at INTEGER NOT NULL,\n  desired_json TEXT,\n  desired_revision TEXT,\n  issued_at INTEGER\n)",
     ],
   },
 ];

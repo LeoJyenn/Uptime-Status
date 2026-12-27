@@ -45,6 +45,10 @@ For server and container deployment, follow the [Go backend guide](backends/go/R
 
 ## Host agent
 
+Linux ARMv7 hard-float hosts such as Cortex-A7 use the ordinary Linux command. The installer selects `linux-armv7` on `armv7l`; the versioned asset is `status-agent-<version>-linux-armv7`. This is an Agent target, not a new panel or Docker image architecture.
+
+Update the panel before publishing a manifest with ARMv7: older backends reject a manifest containing any unknown platform. The frontend, Worker and Go backend use the platform list in `shared/agent-release-repository.json`; run `node backends/go/tools/sync-contracts.mjs` when changing it.
+
 The admin console generates a host-specific install command. Agent release metadata and binaries are served from [LeoJyenn/Status-Agent](https://github.com/LeoJyenn/Status-Agent). Publish a GitHub Release with the expected platform assets and manifest there before using automatic installation or updates.
 
 ## Development

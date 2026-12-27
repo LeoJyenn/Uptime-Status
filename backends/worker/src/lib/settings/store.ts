@@ -131,12 +131,25 @@ export class SettingsConflict extends Error {}
 async function mutateStored(env: Env, mutate: (stored: StoredSettings) => boolean): Promise<void> {
   const db = getDB(env);
   const previous = await loadStored(env);
+  const hadCommands = previous.values['security.allowAgentCommands'] === true;
   if (!mutate(previous.values)) return;
-  const result = await db.execute(db.type === 'postgres'
+  const revision = crypto.randomUUID();
+  const pg = db.type === 'postgres';
+  const sql = pg
     ? "UPDATE runtime_settings SET json=$1,revision=$2 WHERE id='main' AND revision=$3"
-    : "UPDATE runtime_settings SET json=?,revision=? WHERE id='main' AND revision=?",
-    [JSON.stringify(previous.values), crypto.randomUUID(), previous.revision]);
-  if (result.rowsAffected !== 1) throw new SettingsConflict('revision_conflict');
+    : "UPDATE runtime_settings SET json=?,revision=? WHERE id='main' AND revision=?";
+  const params = [JSON.stringify(previous.values), revision, previous.revision];
+  // Revoke starts even for agents that miss the entire disabled interval. Guard the batch's second write by the CAS winner.
+  const changed = hadCommands && previous.values['security.allowAgentCommands'] !== true
+    ? (await db.commit([{ sql, params }, {
+      sql: pg
+        ? `UPDATE agent_keepalive SET desired_json=jsonb_set(desired_json::jsonb,'{enabled}','false')::text,desired_revision=$1,issued_at=$2
+           WHERE desired_json::jsonb->>'enabled'='true' AND EXISTS(SELECT 1 FROM runtime_settings WHERE id='main' AND revision=$3)`
+        : `UPDATE agent_keepalive SET desired_json=json_set(desired_json,'$.enabled',json('false')),desired_revision=?,issued_at=?
+           WHERE json_extract(desired_json,'$.enabled')=1 AND EXISTS(SELECT 1 FROM runtime_settings WHERE id='main' AND revision=?)`,
+      params: [crypto.randomUUID().replaceAll('-', ''), Math.floor(Date.now() / 1000), revision],
+    }]))[0] : (await db.execute(sql, params)).rowsAffected;
+  if (changed !== 1) throw new SettingsConflict('revision_conflict');
   resetSettingsCache();
   const namespace = deploymentEnv(env).CONFIG;
   if (namespace) {

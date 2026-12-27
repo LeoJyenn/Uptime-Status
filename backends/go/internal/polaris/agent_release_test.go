@@ -8,6 +8,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -44,7 +46,9 @@ func TestAgentReleaseContract(t *testing.T) {
 	tag, version := "v0.2.0", "0.2.0"
 	file := "status-agent-0.2.0-linux-x86_64"
 	entry := Object{"key": "linux-x86_64", "file": file, "version": version, "size": 7, "sha256": strings.Repeat("a", 64)}
-	manifest := Object{"repository": releaseRepository, "tag": tag, "version": version, "platforms": []Object{entry}}
+	armFile := "status-agent-0.2.0-linux-armv7"
+	arm := Object{"key": "linux-armv7", "file": armFile, "version": version, "size": 7, "sha256": strings.Repeat("b", 64)}
+	manifest := Object{"repository": releaseRepository, "tag": tag, "version": version, "platforms": []Object{entry, arm}}
 	mode := "limited"
 	calls := 0
 	releaseClient.Transport = releaseTransport(func(r *http.Request) (*http.Response, error) {
@@ -84,6 +88,11 @@ func TestAgentReleaseContract(t *testing.T) {
 		t.Fatalf("manifest: %v", err)
 	}
 	mode = "good"
+	arm["file"] = armFile + ".exe"
+	if _, err := latestAgentRelease(); err == nil || err.Error() != "invalid_release_manifest" {
+		t.Fatalf("invalid ARMv7 filename: %v", err)
+	}
+	arm["file"] = armFile
 	beforeLoad := calls
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
@@ -103,5 +112,26 @@ func TestAgentReleaseContract(t *testing.T) {
 	before := calls
 	if _, err := latestAgentRelease(); err != nil || calls != before {
 		t.Fatalf("cache: %v", err)
+	}
+	store, err := OpenStore(t.Context(), filepath.Join(t.TempDir(), "download.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	app := &App{store: store}
+	for _, name := range []string{"status-agent-linux-armv7", armFile} {
+		req := httptest.NewRequest(http.MethodGet, "/api/public/agent/download/"+name, nil)
+		req.SetPathValue("file", name)
+		w := httptest.NewRecorder()
+		if err := app.agentDownload(w, req); err != nil || w.Code != 302 || w.Header().Get("Location") != agentReleaseURL(tag, armFile) {
+			t.Errorf("%s: status %d, location %s, err %v", name, w.Code, w.Header().Get("Location"), err)
+		}
+	}
+	for _, name := range []string{"status-agent-linux-armv7.exe", "status-agent-linux-armv6", "status-agent-darwin-armv7"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/public/agent/download/"+name, nil)
+		req.SetPathValue("file", name)
+		if err := app.agentDownload(httptest.NewRecorder(), req); err == nil || err.Error() != "unsupported_platform" {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

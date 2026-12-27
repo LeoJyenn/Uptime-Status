@@ -40,7 +40,8 @@ export function installModesForPlatform(platform: InstallPlatform): InstallMode[
 }
 
 export function agentBinaryUrl(downloadBase: string, platformKey: string): string {
-  const extension = platformKey.startsWith('windows-') ? '.exe' : '';
+  if (!Object.hasOwn(source.platforms, platformKey)) throw new Error(`unsupported Agent build: ${platformKey}`);
+  const extension = source.platforms[platformKey as keyof typeof source.platforms];
   return `${downloadBase}/status-agent-${platformKey}${extension}`;
 }
 
@@ -76,6 +77,7 @@ export function safeInstallCommand(
 /** 按目标 shell 引用参数并生成安装或重装命令。 / Quote arguments for the target shell and generate an install or reinstall command. */
 export function buildInstallCommand(options: InstallCommandOptions, platform: 'posix' | 'windows'): string {
   if (!options.endpoint || !options.token || (!options.detectPlatform && !options.platformKey)) throw new Error('platform, endpoint, and an Agent token are required');
+  if (!options.detectPlatform && !Object.hasOwn(source.platforms, options.platformKey!)) throw new Error(`unsupported Agent build: ${options.platformKey}`);
   if (!/^[A-Za-z0-9_.@-]+$/.test(options.serviceName ?? 'status-agent')) throw new Error('invalid service name');
   if (!Number.isInteger(options.sampleInterval) || options.sampleInterval < 1 ||
       !Number.isInteger(options.reportInterval) || options.reportInterval > 1800 ||
@@ -118,7 +120,7 @@ export interface AgentBuild { key: string; version: string; }
 
 export function groupAgentBuilds(builds: AgentBuild[]) {
   return (['linux', 'windows', 'darwin'] as const).flatMap((os) => {
-    const matches = builds.filter((build) => build.key.startsWith(`${os}-`));
+    const matches = builds.filter((build) => Object.hasOwn(source.platforms, build.key) && build.key.startsWith(`${os}-`));
     if (matches.length === 0) return [];
     const name = { linux: 'Linux', windows: 'Windows', darwin: 'macOS' }[os];
     return [{

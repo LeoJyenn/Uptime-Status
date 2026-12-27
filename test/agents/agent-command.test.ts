@@ -68,6 +68,11 @@ assert.equal(safeInstallCommand({ ...input, autoUpdate: true }, 'windows').comma
 assert.equal(safeInstallCommand({ ...input, mode: 'docker', autoUpdate: true }, 'linux').command, null);
 assert.equal(agentBinaryUrl('/download', 'windows-x86_64'), '/download/status-agent-windows-x86_64.exe');
 assert.equal(agentBinaryUrl('/download', 'linux-aarch64'), '/download/status-agent-linux-aarch64');
-const groups = groupAgentBuilds([{ key: 'linux-x86_64', version: '0.5.1' }, { key: 'linux-aarch64', version: '0.5.1' }, { key: 'windows-x86_64', version: '0.5.1' }]);
-assert.deepEqual(groups.map(group => [group.os, group.builds.length]), [['linux', 2], ['windows', 1]]);
+assert.equal(agentBinaryUrl('/download', 'linux-armv7'), '/download/status-agent-linux-armv7');
+assert.match(safeInstallCommand({ ...input, platformKey: 'linux-armv7' }, 'linux').command!, /--platform 'linux-armv7'/);
+assert.equal(safeInstallCommand({ ...input, platformKey: 'linux-armv6' }, 'linux').command, null);
+assert.throws(() => agentBinaryUrl('/download', 'windows-armv7'), /unsupported Agent build/);
+const groups = groupAgentBuilds([{ key: 'linux-x86_64', version: '0.5.1' }, { key: 'linux-aarch64', version: '0.5.1' }, { key: 'linux-armv7', version: '0.5.1' }, { key: 'linux-armv6', version: '0.5.1' }, { key: 'windows-x86_64', version: '0.5.1' }]);
+assert.deepEqual(groups.map(group => [group.os, group.builds.length]), [['linux', 3], ['windows', 1]]);
+assert.equal(groups[0].label, 'Linux · x86_64 / aarch64 / armv7');
 console.log('PASS short install commands: current domain/protocol/port, credentials, defaults, reinstall and platform groups');

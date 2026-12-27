@@ -21,19 +21,24 @@ import (
 
 //go:embed agent-release-repository.json
 var agentReleaseConfig embed.FS
-var releaseRepository = func() string {
+var releaseRepository, agentPlatformExtensions = func() (string, map[string]string) {
 	raw, err := agentReleaseConfig.ReadFile("agent-release-repository.json")
 	if err != nil {
 		panic(err)
 	}
 	var v struct {
-		Repository string `json:"repository"`
+		Repository string            `json:"repository"`
+		Platforms  map[string]string `json:"platforms"`
 	}
 	if json.Unmarshal(raw, &v) != nil || !regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`).MatchString(v.Repository) {
 		panic("invalid Agent release repository")
 	}
-	return v.Repository
+	if len(v.Platforms) == 0 {
+		panic("missing Agent release platforms")
+	}
+	return v.Repository, v.Platforms
 }()
+
 type agentReleaseCacheEntry struct {
 	value     Object
 	until     time.Time
@@ -235,12 +240,9 @@ func readAgentReleaseWithMirror(refresh bool, mirror string) (Object, error) {
 		e := object(item)
 		key := str(e, "key")
 		file := str(e, "file")
-		ext := ""
-		if key == "windows-x86_64" {
-			ext = ".exe"
-		}
+		ext, supported := agentPlatformExtensions[key]
 		size, ok := e["size"].(float64)
-		if !ok || size != math.Trunc(size) || !contains([]string{"linux-x86_64", "linux-aarch64", "windows-x86_64", "darwin-x86_64", "darwin-aarch64"}, key) || seen[key] || str(e, "version") != version || file != "status-agent-"+version+"-"+key+ext || size <= 0 || size > 64<<20 || !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(str(e, "sha256")) {
+		if !ok || size != math.Trunc(size) || !supported || seen[key] || str(e, "version") != version || file != "status-agent-"+version+"-"+key+ext || size <= 0 || size > 64<<20 || !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(str(e, "sha256")) {
 			return nil, failure("invalid_release_manifest", 502)
 		}
 		seen[key] = true

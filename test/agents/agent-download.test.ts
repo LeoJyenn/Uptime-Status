@@ -13,7 +13,8 @@ const base = `https://github.com/${AGENT_RELEASE_REPOSITORY}/releases/download/$
 const latest = `https://github.com/${AGENT_RELEASE_REPOSITORY}/releases/latest/download/manifest.json`;
 const asset = 'https://release-assets.githubusercontent.com/fixture/manifest.json';
 const entry = { key: 'linux-x86_64', file, version, size: 7, sha256: 'a'.repeat(64) };
-const manifest = { repository: AGENT_RELEASE_REPOSITORY, tag, version, platforms: [entry] };
+const arm = { ...entry, key: 'linux-armv7', file: `status-agent-${version}-linux-armv7` };
+const manifest = { repository: AGENT_RELEASE_REPOSITORY, tag, version, platforms: [entry, arm] };
 let mode = 'limited';
 const calls: string[] = [];
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -40,6 +41,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     : mode === 'tag_mismatch' ? { ...manifest, tag: 'v0.3.0', version: '0.3.0' }
     : mode === 'bad_size' ? { ...manifest, platforms: [{ ...entry, size: 7.5 }] }
     : mode === 'bad_file' ? { ...manifest, platforms: [{ ...entry, file: '../other' }] }
+    : mode === 'bad_arm' ? { ...manifest, platforms: [entry, { ...arm, file: arm.file + '.exe' }] }
+    : mode === 'unknown_arm' ? { ...manifest, platforms: [entry, { ...arm, key: 'linux-armv6', file: `status-agent-${version}-linux-armv6` }] }
     : mode === 'duplicate' ? { ...manifest, platforms: [entry, entry] }
     : manifest);
 }) as typeof fetch;
@@ -61,7 +64,7 @@ await expectFailure('missing', 'release_not_found', 501);
 for (const scenario of ['redirect_repo', 'redirect_http', 'redirect_credentials', 'redirect_cdn', 'redirect_missing', 'prerelease']) {
   await expectFailure(scenario, 'invalid_release_redirect');
 }
-for (const scenario of ['bad', 'tag_mismatch', 'bad_size', 'bad_file', 'duplicate', 'malformed']) {
+for (const scenario of ['bad', 'tag_mismatch', 'bad_size', 'bad_file', 'bad_arm', 'unknown_arm', 'duplicate', 'malformed']) {
   await expectFailure(scenario, 'invalid_release_manifest');
 }
 await expectFailure('large', 'release_response_too_large');
@@ -77,6 +80,14 @@ const beforeDownload = calls.length;
 const redirect = await downloadAgentArtifact(context('status-agent-linux-x86_64') as never) as Response;
 assert.equal(redirect.status, 302);
 assert.equal(redirect.headers.get('location'), base + file);
+for (const name of ['status-agent-linux-armv7', arm.file]) {
+  const result = await downloadAgentArtifact(context(name) as never) as Response;
+  assert.equal(result.status, 302);
+  assert.equal(result.headers.get('location'), base + arm.file);
+}
+for (const name of ['status-agent-linux-armv7.exe', 'status-agent-linux-armv6', 'status-agent-darwin-armv7']) {
+  assert.equal((await downloadAgentArtifact(context(name) as never) as { status: number }).status, 422);
+}
 assert.equal(calls.length, beforeDownload);
 assert.equal((await downloadAgentArtifact(context('status-agent-windows-aarch64.exe') as never) as { status: number }).status, 422);
 assert.equal((await downloadAgentArtifact(context('status-agent-darwin-aarch64') as never) as { status: number }).status, 501);

@@ -48,8 +48,8 @@ export interface AgentCommand {
 }
 
 /** Whether the console is allowed to command agents at all. / 控制台是否允许向 Agent 下发命令。 */
-export async function commandsEnabled(env: Env): Promise<boolean> {
-  const { values } = await readAll(env);
+export async function commandsEnabled(env: Env, fresh = false): Promise<boolean> {
+  const { values } = await readAll(env, fresh);
   return values['security.allowAgentCommands'] === true;
 }
 

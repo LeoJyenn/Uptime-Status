@@ -110,7 +110,7 @@ export const POSTGRES_MIGRATIONS: readonly { name: string; sql: string }[] = [
   },
   {
     "name": "0031_ai_presentation.postgres.sql",
-    "sql": "UPDATE presentation_state SET config_json=(config_json::jsonb || jsonb_build_object(\n  'aiEnabled',EXISTS(SELECT 1 FROM ai_channels),\n  'aiOnMonitorPage',true,\n  'pages',(config_json::jsonb->'pages') || '{\"ai\":{\"theme\":null,\"themeOptions\":{}}}'::jsonb))::text,\n  revision='ai-pages-'||revision WHERE id='main';\nINSERT INTO presentation_state(id,config_json,revision,updated_at)\nSELECT 'main','{\"agentEnabled\":false,\"aiEnabled\":true,\"aiOnMonitorPage\":true,\"workerService\":\"uptime-polaris\",\"domains\":[],\"pages\":{\"monitor\":{\"theme\":null,\"themeOptions\":{}},\"agent\":{\"theme\":null,\"themeOptions\":{}},\"ai\":{\"theme\":null,\"themeOptions\":{}}}}','ai-pages-initial',0\nWHERE EXISTS(SELECT 1 FROM ai_channels) AND NOT EXISTS(SELECT 1 FROM presentation_state WHERE id='main');\n"
+    "sql": "UPDATE presentation_state SET config_json=(config_json::jsonb || jsonb_build_object(\n  'aiEnabled',EXISTS(SELECT 1 FROM ai_channels),\n  'aiOnMonitorPage',true,\n  'pages',(config_json::jsonb->'pages') || '{\"ai\":{\"theme\":null,\"themeOptions\":{}}}'::jsonb))::text,\n  revision='ai-pages-'||revision WHERE id='main';\nINSERT INTO presentation_state(id,config_json,revision,updated_at)\nSELECT 'main','{\"agentEnabled\":false,\"aiEnabled\":true,\"aiOnMonitorPage\":true,\"workerService\":\"uptime-status\",\"domains\":[],\"pages\":{\"monitor\":{\"theme\":null,\"themeOptions\":{}},\"agent\":{\"theme\":null,\"themeOptions\":{}},\"ai\":{\"theme\":null,\"themeOptions\":{}}}}','ai-pages-initial',0\nWHERE EXISTS(SELECT 1 FROM ai_channels) AND NOT EXISTS(SELECT 1 FROM presentation_state WHERE id='main');\n"
   },
   {
     "name": "0032_ai_check_revisions.postgres.sql",
@@ -199,5 +199,9 @@ export const POSTGRES_MIGRATIONS: readonly { name: string; sql: string }[] = [
   {
     "name": "0053_bark_notification.postgres.sql",
     "sql": "-- Widen the notification provider CHECK constraint to include Bark (`bark`).\n-- 扩展通知渠道类型约束以支持 Bark（`bark`）。\nALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;\nALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN (\n  'telegram','feishu','slack','discord','webhook','apprise','serverchan','qqbot','bark'\n));\n"
+  },
+  {
+    "name": "0054_agent_keepalive.postgres.sql",
+    "sql": "CREATE TABLE IF NOT EXISTS agent_keepalive (\n  agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,\n  reported_json TEXT NOT NULL,\n  reported_at BIGINT NOT NULL,\n  desired_json TEXT,\n  desired_revision TEXT,\n  issued_at BIGINT\n);\n"
   }
 ];

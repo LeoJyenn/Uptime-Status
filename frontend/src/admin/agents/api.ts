@@ -1,5 +1,6 @@
 import { requestJson as request } from '../../api/client';
 import type { AgentCommandRecord, AgentDetailResponse, BatchCommandAction, BatchCommandResult, FleetAgent, FleetSummary } from './types';
+import type { AgentKeepalive, KeepaliveConfig } from './keepalive';
 import type { AgentConfigurationState, AgentRuntimeConfig } from '../../../../shared/agent-runtime-config';
 import {
   parseLatencyPresetsResponse,
@@ -76,6 +77,12 @@ export const agentsApi = {
   checkUpdate: (signal?: AbortSignal) => request<{ latestVersion: string }>('/api/admin/agents/check-update', { method: 'POST', signal }),
   createAgent: (input: { name: string; probe_enabled: boolean; is_public?: boolean }) => request<{ id: string; token: string }>('/api/admin/agents', { method: 'POST', body: JSON.stringify(input) }),
   setVisibility: (ids: string[], is_public: boolean) => request<{ok:true;updated:number;is_public:boolean}>('/api/admin/agents/visibility',{method:'POST',body:JSON.stringify({ids,is_public})}),
+  keepalive: (id: string, signal: AbortSignal) =>
+    request<AgentKeepalive>(`/api/admin/agents/${encodeURIComponent(id)}/keepalive`, { cache: 'no-store', signal }),
+  saveKeepalive: (id: string, config: KeepaliveConfig, expected_revision: string | null, signal: AbortSignal) =>
+    request<{ ok: true; revision: string }>(`/api/admin/agents/${encodeURIComponent(id)}/keepalive`, {
+      method: 'PUT', body: JSON.stringify({ config, expected_revision }), signal,
+    }),
   configuration: (id: string) => request<AgentConfigurationState>(`/api/admin/agents/${encodeURIComponent(id)}/config`),
   saveConfiguration: (id: string, config: AgentRuntimeConfig, expected_revision: string | null) => request<{ ok: true; revision: string }>(`/api/admin/agents/${encodeURIComponent(id)}/config`, { method: 'PUT', body: JSON.stringify({ config, expected_revision }) }),
   listAgents: () => request<{ agents: FleetAgent[]; summary: FleetSummary }>('/api/admin/agents'),

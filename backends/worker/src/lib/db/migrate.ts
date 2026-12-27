@@ -62,6 +62,7 @@ const EXPECTED_PG_MIGRATIONS = [
   '0051_qqbot_notification.postgres.sql',
   '0052_agent_sort_order_latency_expected.postgres.sql',
   '0053_bark_notification.postgres.sql',
+  '0054_agent_keepalive.postgres.sql',
 ] as const;
 
 export interface MigrateProbeResult {
@@ -114,6 +115,7 @@ export async function probeSchema(
     ...['monitor_id', 'node_id', 'scheduled_at', 'source_version', 'observed_at', 'status', 'latency_ms', 'status_code', 'message', 'steps_json', 'days_left', 'records_json', 'addons_json'].map(column => `monitor_probe_samples.${column}`),
     ...['agent_id', 'desired_json', 'desired_revision', 'reported_json', 'applied_revision', 'last_error', 'updated_at'].map((column) => `agent_runtime_configs.${column}`),
     ...['id', 'name', 'token', 'active', 'is_public', 'group_id', 'sort_order', 'options_json', 'created_at', 'updated_at'].map(column => `agents.${column}`),
+    ...['agent_id', 'reported_json', 'reported_at', 'desired_json', 'desired_revision', 'issued_at'].map(column => `agent_keepalive.${column}`),
     ...['agent_id', 'is_public'].map(column => `monitors.${column}`),
     ...['user_id', 'data_url', 'version', 'updated_at'].map((column) => `user_avatars.${column}`),
     ...['monitor_id', 'day', 'total', 'up', 'warn', 'last_minute_ts'].map((column) => `agent_uptime_daily.${column}`),

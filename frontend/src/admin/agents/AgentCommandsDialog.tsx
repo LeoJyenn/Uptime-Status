@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from '@/components/ui/ToastHost';
 import { useLocale, useTranslations } from 'use-intl';
 import { StatusPill } from '../monitors/MonitorIndicators';
+import { AgentKeepaliveCard } from './AgentKeepaliveCard';
 import { agentsApi } from './api';
 import type { AgentCommandRecord, BatchCommandAction, FleetAgent } from './types';
 import { useAgentCommands } from './useAgentCommands';
@@ -106,6 +107,9 @@ export function AgentCommandsDialog({ agent, onClose, onCommandsLoaded, onUpdate
               </Button>
             ))}
           </div>
+          {agent.capabilities.includes('cpu_keepalive_v1') ? (
+            <AgentKeepaliveCard key={agent.id} agent={agent} commandsAllowed={Boolean(history?.enabled && agent.capabilities.includes('commands') && !error)} />
+          ) : null}
           <section className="min-w-0">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-[13px] font-semibold">{t('commandHistory')}</h3>

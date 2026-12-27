@@ -337,7 +337,7 @@ func (a *App) agentRoutes() {
 			if _, e = t.tx.Exec(t.store.query("DELETE FROM agent_latency_samples WHERE agent_id=?"), id); e != nil {
 				return e
 			}
-			for _, kind := range []string{"agent", "machine", "runtime_config", "agent_traffic"} {
+			for _, kind := range []string{"agent", "machine", "runtime_config", "agent_keepalive", "agent_traffic"} {
 				if e = t.remove(kind, id); e != nil {
 					return e
 				}
@@ -384,6 +384,8 @@ func (a *App) agentRoutes() {
 	})
 	a.route("GET /api/admin/agents/{id}/config", false, a.agentConfiguration)
 	a.route("PUT /api/admin/agents/{id}/config", false, a.agentConfiguration)
+	a.route("GET /api/admin/agents/{id}/keepalive", false, a.agentKeepalive)
+	a.route("PUT /api/admin/agents/{id}/keepalive", false, a.agentKeepalive)
 	a.route("POST /api/admin/agents/{id}/commands", false, a.issueCommand)
 	a.route("GET /api/admin/agents/{id}/commands", false, a.listCommands)
 	a.route("POST /api/admin/agents/batch-commands", false, a.batchCommands)
