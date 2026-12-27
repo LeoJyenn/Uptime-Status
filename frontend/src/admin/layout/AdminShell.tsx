@@ -462,7 +462,7 @@ function PublicPageLauncher() {
             startContent={<Icon size={15} className="shrink-0 text-[var(--polaris-ink-3)]" />}
             endContent={
               <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--polaris-ink-4)]">
-                {page.display}
+                {!page.display.startsWith('/') && page.display}
                 <ArrowUpRight size={12} aria-hidden="true" />
               </span>
             }
