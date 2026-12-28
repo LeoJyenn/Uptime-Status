@@ -30,6 +30,13 @@ const SEARCH_GROUP_PARAM = 'group';
 const FIXED_SEARCH_TIME = 0.1;
 const DEBOUNCE_DELAY = 500;
 
+const parseStatus = (value: string | null): MonitorFilterStatus => {
+  switch (value) {
+    case 'up': case 'down': case 'pending': case 'warn': case 'unknown': return value;
+    default: return 'all';
+  }
+};
+
 const MonitorFilterContext = createContext<MonitorFilterContextValue | undefined>(undefined);
 
 export function MonitorFilterProvider({ children }: { children: React.ReactNode }) {
@@ -40,7 +47,7 @@ export function MonitorFilterProvider({ children }: { children: React.ReactNode 
   const [inputValue, setInputValueState] = useState(() => searchParams.get(SEARCH_PARAM) || '');
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get(SEARCH_PARAM) || '');
   const [filterStatus, setFilterStatusLocal] = useState<MonitorFilterStatus>(
-    () => (searchParams.get(STATUS_PARAM) as MonitorFilterStatus) || 'all'
+    () => parseStatus(searchParams.get(STATUS_PARAM))
   );
   const [searchInGroup, setSearchInGroupLocal] = useState(
     () => searchParams.get(SEARCH_GROUP_PARAM) === 'true'
@@ -155,7 +162,7 @@ export function MonitorFilterProvider({ children }: { children: React.ReactNode 
 
   useEffect(() => {
     const urlSearchTerm = searchParams.get(SEARCH_PARAM) || '';
-    const urlFilterStatus = (searchParams.get(STATUS_PARAM) as MonitorFilterStatus) || 'all';
+    const urlFilterStatus = parseStatus(searchParams.get(STATUS_PARAM));
     const urlSearchInGroup = searchParams.get(SEARCH_GROUP_PARAM) === 'true';
 
     if (urlSearchTerm !== searchTerm && urlSearchTerm !== inputValue) {

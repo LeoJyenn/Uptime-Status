@@ -1,4 +1,4 @@
-import type { Heartbeat, HeartbeatData, MonitorGroup } from '@/types/monitor';
+import type { Heartbeat, HeartbeatData, Monitor, MonitorGroup } from '@/types/monitor';
 
 /**
  * The states a monitor can be in.
@@ -50,6 +50,9 @@ export const getMonitorStatusKey = (
   return 'unknown';
 };
 
+export const currentMonitorStatus = (monitor: Monitor, beats?: Heartbeat[]) =>
+  getMonitorStatusKey(getLatestHeartbeat(beats)?.status, !monitor.snapshotStale && monitor.sourceAvailable !== false);
+
 export const isAbnormalMonitorStatus = (status: MonitorStatusKey) => status !== 'up';
 
 export const calculateMonitorStatusCounts = (
@@ -57,18 +60,13 @@ export const calculateMonitorStatusCounts = (
   heartbeatList: HeartbeatData
 ): MonitorStatusCounts => {
   // 同一监控可以出现在多个分组中，总览只计一次。 / A monitor can appear in multiple groups but counts only once in the overview.
-  const monitorIds = new Set<number>();
-
-  const availability = new Map<number, boolean>();
-  monitorGroups.forEach(group => {
-    group.monitorList.forEach(monitor => {
-      monitorIds.add(monitor.id);
-      availability.set(monitor.id, monitor.sourceAvailable !== false);
-    });
-  });
+  const unique = new Map<number, Monitor>();
+  for (const group of monitorGroups) {
+    for (const monitor of group.monitorList) unique.set(monitor.id, monitor);
+  }
 
   const counts: MonitorStatusCounts = {
-    total: monitorIds.size,
+    total: unique.size,
     up: 0,
     down: 0,
     warn: 0,
@@ -77,9 +75,8 @@ export const calculateMonitorStatusCounts = (
     abnormal: 0,
   };
 
-  monitorIds.forEach(monitorId => {
-    const latest = getLatestHeartbeat(heartbeatList[monitorId]);
-    const currentStatus = getMonitorStatusKey(latest?.status, availability.get(monitorId));
+  unique.forEach(monitor => {
+    const currentStatus = currentMonitorStatus(monitor, heartbeatList[monitor.id]);
     counts[currentStatus] += 1;
 
     if (isAbnormalMonitorStatus(currentStatus)) {

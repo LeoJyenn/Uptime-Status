@@ -148,7 +148,7 @@ function MetaLine({ monitor, heartbeats, status }: { monitor: Monitor; heartbeat
       </span>,
     );
   }
-  if (reading && status !== 'down' && presentation?.showLatency !== false) parts.push(<span key="reading" className="polaris-num">{reading}</span>);
+  if (reading && status !== 'down' && status !== 'unknown' && presentation?.showLatency !== false) parts.push(<span key="reading" className="polaris-num">{reading}</span>);
   if (presentation?.showExpiry !== false) for (const badge of monitor.expiryBadges ?? []) parts.push(<ExpiryTag key={badge.kind} badge={badge} />);
   if (monitor.dns && monitor.dns.ts > 0 && monitor.dns.st !== 1) {
     parts.push(

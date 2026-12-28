@@ -25,7 +25,7 @@ import {
   type PublicStatus,
 } from '@/components/status-page/status';
 import { useRefreshTimer } from '@/components/status-page/useRefreshTimer';
-import { revalidateData, useConfig, useMonitor } from '@/components/status-page/useStatusPageData';
+import { useConfig, useMonitor } from '@/components/status-page/useStatusPageData';
 import { Button } from '@/components/ui/Button';
 import { AnimatedNumber } from '@/components/ui/MetricFigures';
 import { Meter, Ring } from '@/components/ui/MetricMeters';
@@ -34,7 +34,7 @@ import { statusPagePath } from '@/lib/public-navigation';
 import type { DnsBadge, ExpiryBadge, Heartbeat, Monitor } from '@/types/monitor';
 import clsx from 'clsx';
 import { ArrowDown, ArrowLeft, ArrowUp, CalendarClock, CloudOff, RotateCw, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import useSWR from 'swr';
 import { useFormatter, useLocale, useTranslations } from 'use-intl';
@@ -81,22 +81,16 @@ export function MonitorDetailContent({ monitorId }: MonitorDetailContentProps) {
   const { revalidate: refreshConfig, error: configError } = useConfig();
   const homePath = statusPagePath(pageConfig.pageId, pageConfig.defaultPageId, search);
 
-  const { monitor, monitoringData, isLoading, error } = useMonitor(monitorId);
-  const [refreshError, setRefreshError] = useState<unknown>(null);
-  const refresh = useCallback(async () => {
-    try {
-      await revalidateData(pageConfig.pageId, undefined, refreshConfig);
-      setRefreshError(null);
-    } catch (failure) {
-      setRefreshError(failure);
-      throw failure;
-    }
-  }, [pageConfig.pageId, refreshConfig]);
+  const { monitor, monitoringData, isLoading, error, expired, refresh: refreshMonitor } = useMonitor(monitorId);
+  const refresh = async () => {
+    const results = await Promise.allSettled([refreshMonitor(), refreshConfig()]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+  };
   const timer = useRefreshTimer(refresh, 60_000, null, { notifyAutoError: true });
-  const accessError = [error, configError, refreshError].find(
+  const accessError = [error, configError].find(
     (failure) => failure instanceof ApiError && [401, 403, 404].includes(failure.status),
   );
-  const currentError = accessError ?? error ?? configError ?? refreshError;
+  const currentError = accessError ?? error ?? configError;
 
   const handleBack = () => {
     if (window.history.state?.idx > 0) void navigate(-1);
@@ -147,10 +141,10 @@ export function MonitorDetailContent({ monitorId }: MonitorDetailContentProps) {
   return (
     <div className="pt-8 pb-6">
       {back}
-      {currentError ? (
+      {currentError || expired ? (
         <div role="status" className="mb-5 flex flex-wrap items-center gap-2 text-[13px] text-[var(--polaris-ink-2)]">
           <CloudOff size={16} aria-hidden="true" />
-          <span>{t('timer.staleData')}</span>
+          <span>{t(expired ? 'timer.expiredData' : 'timer.staleData')}</span>
           <button type="button" className="underline underline-offset-4" onClick={timer.refresh} disabled={timer.refreshing}>
             {t('timer.refreshNow')}
           </button>
@@ -365,7 +359,7 @@ function ProbeDetail({ monitor, heartbeats, uptime24h }: { monitor: Monitor; hea
               {
                 label: t(isPush ? 'common.quick.lastPush' : 'common.quick.current'),
                 value: isPush ? (monitor.pushLastReceivedAt ? ago(monitor.pushLastReceivedAt) : '—') :
-                  status === 'down' || latest?.ping === null || latest?.ping === undefined ? (
+                  status === 'down' || status === 'unknown' || latest?.ping === null || latest?.ping === undefined ? (
                     '—'
                   ) : (
                     <AnimatedNumber value={Math.round(latest.ping)} suffix="ms" />
@@ -443,7 +437,7 @@ function ProbeDetail({ monitor, heartbeats, uptime24h }: { monitor: Monitor; hea
             {pings.length > 1 ? (
               <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-[var(--polaris-line-soft)] pt-4 sm:grid-cols-4">
                 {[
-                  { label: t('common.insights.statNow'), value: status === 'down' ? null : (latest?.ping ?? null) },
+                  { label: t('common.insights.statNow'), value: status === 'down' || status === 'unknown' ? null : (latest?.ping ?? null) },
                   { label: t('common.insights.statAvg'), value: avg },
                   { label: longRange?.history_sampled ? 'P95 ≈' : 'P95', value: p95 },
                   { label: t('common.insights.statMax'), value: sorted.length ? sorted[sorted.length - 1] : null },

@@ -20,7 +20,7 @@ import type { PublicAiModel } from '../../../../shared/ai-management';
 
 export function filterAiModels(models: PublicAiModel[], search: string, filter: MonitorFilterStatus, unavailable = false, searchChannels = true) {
   const term = search.trim().toLowerCase();
-  return models.filter((model) => (!term || model.name.toLowerCase().includes(term) || searchChannels && model.channel.name.toLowerCase().includes(term)) && (filter === 'all' || (!unavailable && aiStatusKey(model.live) === filter)));
+  return models.filter((model) => (!term || model.name.toLowerCase().includes(term) || searchChannels && model.channel.name.toLowerCase().includes(term)) && (filter === 'all' || (unavailable ? 'unknown' : aiStatusKey(model.live)) === filter));
 }
 
 const MIX: Array<{ tone: Tone; fill: string }> = [
@@ -192,7 +192,7 @@ function MetaLine({ model, error }: { model: PublicAiModel; error: boolean }) {
   const ttft = formatTtftMs(live.ttftMs);
   const tps = formatTpsValue(live.tps);
   const parts: React.ReactNode[] = [];
-  if (presentation?.showLatency !== false && live.checkedAt && tone !== 'down') {
+  if (presentation?.showLatency !== false && live.checkedAt && tone === 'up') {
     if (live.latencyMs !== null) parts.push(<span className="polaris-num">{Math.round(live.latencyMs)} ms</span>);
     if (ttft) parts.push(<span className="polaris-num">{t('metricTtft', { value: ttft })}</span>);
     if (tps) parts.push(<span className="polaris-num">{t('metricTps', { value: tps })}</span>);

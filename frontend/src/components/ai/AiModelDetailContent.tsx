@@ -19,6 +19,7 @@ import { useTimeAgo } from '@/hooks/useTimeAgo';
 import { isCustomBlockType, normalizePageLayout, type PageLayoutBlock } from '@/lib/page-layout';
 import clsx from 'clsx';
 import { ArrowLeft, Bot, CloudOff, RotateCw } from 'lucide-react';
+import { useSnapshotExpired } from '@/components/status-page/useSnapshotExpired';
 import { TimedRefresh } from '@/components/status-page/RefreshControl';
 import { useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -51,12 +52,13 @@ export function AiModelDetailContent({ modelId }: { modelId: string }) {
   const blocks = layout.detail?.blocks ?? [];
 
   const detailUrl = modelId ? publicApiUrl(`/api/public/ai/models/${encodeURIComponent(modelId)}`, pageId) : null;
-  const resource = useSWR<{ model: PublicAiModel }>(
+  const resource = useSWR<{ model: PublicAiModel; receivedAt: number }>(
     detailUrl,
-    requestJson<{ model: PublicAiModel }>,
+    async (url: string) => ({ ...await requestJson<{ model: PublicAiModel }>(url), receivedAt: Date.now() }),
     { revalidateOnFocus: false, shouldRetryOnError: isRetryableApiError, errorRetryCount: 1 },
   );
 
+  const expired = useSnapshotExpired(resource.data?.receivedAt);
   const historyKey = useRef<string | null>(null);
   const { cache, mutate } = useSWRConfig();
   const refresh = async () => {
@@ -166,9 +168,9 @@ export function AiModelDetailContent({ modelId }: { modelId: string }) {
 
   if (!model) return null;
 
-  const { live } = model;
+  const live = expired ? { ...model.live, freshness: 'stale' as const, skipReason: null } : model.live;
   const tone = aiLiveTone(live, Boolean(resource.error));
-  const showLatency = presentation?.showLatency !== false;
+  const showLatency = !resource.error && live.freshness === 'current' && !live.skipReason && presentation?.showLatency !== false;
   const showAvailability = presentation?.showAvailability !== false;
   const ttft = formatTtftMs(live.ttftMs);
   const tps = formatTpsValue(live.tps);

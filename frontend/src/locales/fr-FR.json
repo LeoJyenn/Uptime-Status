@@ -21,6 +21,7 @@
     "refreshSuccess": "Rafraîchissement réussi",
     "pausedInfo": "Rafraîchissement automatique en pause",
     "resumedInfo": "Rafraîchissement automatique repris",
+    "expiredData": "Certaines données ont expiré. Les états concernés sont inconnus jusqu’à la prochaine actualisation.",
     "staleData": "Échec de l’actualisation. Les dernières données reçues sont affichées."
   },
   "locale": {

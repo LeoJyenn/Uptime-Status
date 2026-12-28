@@ -1,6 +1,5 @@
 import { ApiError } from '@/api/errors';
 import { aiStatusKey } from '@/components/ai/status';
-import { usePageConfig } from '@/components/context/PageConfigContext';
 import { usePresentationView } from '@/components/context/PresentationViewContext';
 import { GroupSection, GroupSkeleton, type PageGroup } from '@/components/status-page/GroupSection';
 import { filterMonitorByStatus } from '@/components/status-page/monitor-filters';
@@ -9,7 +8,7 @@ import { PublicActiveIncidents, PublicResolvedIncidents } from '@/components/sta
 import { StatusHero } from '@/components/status-page/StatusHero';
 import { Toolbar, type ViewMode } from '@/components/status-page/Toolbar';
 import { useRefreshTimer } from '@/components/status-page/useRefreshTimer';
-import { revalidateData, SWR_KEYS, useConfig, useMonitorData, usePublicAiModels, usePublicIncidents } from '@/components/status-page/useStatusPageData';
+import { useConfig, useMonitorData, usePublicAiModels, usePublicIncidents } from '@/components/status-page/useStatusPageData';
 import { calculateMonitorStatusCounts, selectSystemStatus } from '@/lib/monitor-status';
 import { CONTENT_TRANSITION, MOTION_EASE } from '@/lib/motion';
 import type { Monitor } from '@/types/monitor';
@@ -68,7 +67,7 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
   const { config: globalConfig, isError: configError, revalidate: refreshConfig } = useConfig();
   const presentation = usePresentationView();
   const aiEnabled = presentation?.aiEnabled === true && (aiOnly || presentation.aiOnMonitorPage);
-  const { monitorGroups, monitoringData, isLoading, isError, receivedAt: monitorReceivedAt } = useMonitorData(undefined, !aiOnly);
+  const { monitorGroups, monitoringData, isLoading, isError, expired: monitorExpired, refresh: refreshMonitors, receivedAt: monitorReceivedAt } = useMonitorData(undefined, !aiOnly);
   const publicIncidents = usePublicIncidents(!aiOnly);
   const ai = usePublicAiModels(aiEnabled);
   const websiteSubscriptions = usePublicSubscriptions('website', !aiOnly);
@@ -76,7 +75,6 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
   const aiHidden = ai.error instanceof ApiError && [401, 403, 404].includes(ai.error.status);
   const aiModels = !aiEnabled || aiHidden ? EMPTY_AI : ai.data?.models ?? EMPTY_AI;
   const { searchTerm, isFiltering, clearSearch, filterStatus, searchInGroup } = useMonitorFilters();
-  const { pageId } = usePageConfig();
   const viewKey = aiOnly ? 'uptime-polaris.ai.view' : VIEW_KEY;
 
   const [view, setView] = useState<ViewMode>(() => {
@@ -96,30 +94,19 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
     }
   };
 
-  const [refreshError, setRefreshError] = useState(false);
-  // AI-only pages don't request the monitor feed. Hold the last good time while
-  // a multi-request refresh is pending, or if only part of it succeeded.
-  const [heldRefresh, setHeldRefresh] = useState<{ pageId: string; at: number | null } | null>(null);
-  const receivedAt = aiOnly
-    ? (heldRefresh && heldRefresh.pageId === pageId ? heldRefresh.at : ai.data?.receivedAt ?? null)
-    : monitorReceivedAt;
+  // Display the last successful response for the primary feed. Optional feeds
+  // report failures separately and cannot freeze this timestamp.
+  const receivedAt = aiOnly ? ai.data?.receivedAt ?? null : monitorReceivedAt;
+  const expired = monitorExpired || (!aiHidden && ai.expired && aiModels.length > 0)
+    || (websiteSubscriptions.expired && websiteSubscriptions.items.length > 0)
+    || (modelSubscriptions.expired && modelSubscriptions.items.length > 0);
   const refresh = useCallback(async () => {
-    if (aiOnly) setHeldRefresh({ pageId, at: receivedAt });
-    const tasks: Array<Promise<unknown>> = [
-      aiOnly ? refreshConfig() : revalidateData(pageId, undefined, refreshConfig),
-      ...(aiEnabled ? [ai.refresh()] : []),
-      ...(!aiOnly ? [websiteSubscriptions.refresh(), revalidateData(pageId, SWR_KEYS.INCIDENTS(pageId))] : []),
-      ...(aiEnabled ? [modelSubscriptions.refresh()] : []),
-    ];
+    const tasks: Array<Promise<unknown>> = [refreshConfig()];
+    if (!aiOnly) tasks.push(refreshMonitors(), websiteSubscriptions.refresh(), publicIncidents.refresh());
+    if (aiEnabled) tasks.push(ai.refresh(), modelSubscriptions.refresh());
     const results = await Promise.allSettled(tasks);
-    const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-    if (failed) {
-      setRefreshError(true);
-      throw failed.reason;
-    }
-    if (aiOnly) setHeldRefresh(null);
-    setRefreshError(false);
-  }, [pageId, refreshConfig, aiOnly, receivedAt, aiEnabled, ai.refresh, websiteSubscriptions.refresh, modelSubscriptions.refresh]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+  }, [refreshConfig, aiOnly, refreshMonitors, publicIncidents.refresh, aiEnabled, ai.refresh, websiteSubscriptions.refresh, modelSubscriptions.refresh]);
   const timer = useRefreshTimer(refresh, 60_000, receivedAt, { notifyAutoError: true });
 
   const counts = useMemo(() => {
@@ -129,17 +116,17 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
       result.total++; result[state]++; if (state !== 'up') result.abnormal++;
     }
     for (const item of [...websiteSubscriptions.items, ...modelSubscriptions.items]) {
-      const state = (item.category === 'website' ? websiteSubscriptions.error : modelSubscriptions.error) ? 'unknown' : subscriptionBucket(item);
+      const state = subscriptionBucket(item);
       result.total++; result[state]++; if (state !== 'up') result.abnormal++;
     }
     return result;
-  }, [monitorGroups, monitoringData.heartbeatList, aiModels, ai.error, websiteSubscriptions.items, modelSubscriptions.items, websiteSubscriptions.error, modelSubscriptions.error]);
+  }, [monitorGroups, monitoringData.heartbeatList, aiModels, ai.error, websiteSubscriptions.items, modelSubscriptions.items]);
   const systemStatus = selectSystemStatus(counts);
-  const status = systemStatus === 'normal' && (ai.error || isError || websiteSubscriptions.error || modelSubscriptions.error) ? 'warning' : systemStatus;
+  const status = systemStatus === 'normal' && ((ai.error && !aiHidden) || isError || (!websiteSubscriptions.hidden && websiteSubscriptions.error) || (!modelSubscriptions.hidden && modelSubscriptions.error)) ? 'warning' : systemStatus;
 
   const uptime24h = useMemo(() => {
-    const values = monitorGroups
-      .flatMap((group) => group.monitorList)
+    const unique = new Map(monitorGroups.flatMap(group => group.monitorList.map(m => [m.id, m] as const)));
+    const values = Array.from(unique.values())
       .filter((monitor) => monitor.sourceAvailable !== false)
       .map((monitor) => monitoringData.uptimeList[`${monitor.id}_24`])
       .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
@@ -148,7 +135,7 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
 
   const groups = useMemo<PageGroup[]>(() => {
     if (!isFiltering) return monitorGroups.filter((group) => group.monitorList.length > 0);
-    const term = searchTerm.toLowerCase();
+    const term = searchTerm.trim().toLowerCase();
     const passes = (monitor: Monitor) => filterMonitorByStatus(monitor, filterStatus, monitoringData.heartbeatList);
 
     return monitorGroups
@@ -175,7 +162,7 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
     [aiModels, searchTerm, filterStatus, ai.error, aiOnly, searchInGroup]);
   const shownWebsites = useMemo(() => filterSubscriptions(websiteSubscriptions.items, searchTerm, filterStatus), [websiteSubscriptions.items, searchTerm, filterStatus]);
   const shownModels = useMemo(() => filterSubscriptions(modelSubscriptions.items, searchTerm, filterStatus), [modelSubscriptions.items, searchTerm, filterStatus]);
-  const matched = groups.reduce((sum, group) => sum + group.monitorList.length, 0) + shownAi.length + shownWebsites.length + shownModels.length;
+  const matched = new Set(groups.flatMap(group => group.monitorList.map(m => m.id))).size + shownAi.length + shownWebsites.length + shownModels.length;
 
   const blocks = layout?.blocks ?? (aiOnly ? DEFAULT_AI_BLOCKS : DEFAULT_MONITOR_BLOCKS);
   const isPreview = layout?.isPreview ?? false;
@@ -261,15 +248,7 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
     if (block.type === 'filter_toolbar') {
       return wrap(
         block,
-        <>
-          {(isError || configError || refreshError) && receivedAt !== null ? (
-            <p role="status" className="mb-5 flex items-center gap-2 text-[13px] text-[var(--polaris-ink-2)]">
-              <CloudOff size={16} aria-hidden="true" />
-              {t('timer.staleData')}
-            </p>
-          ) : null}
-          <Toolbar aiOnly={aiOnly} counts={counts} view={view} onView={changeView} matched={matched} />
-        </>,
+        <Toolbar aiOnly={aiOnly} counts={counts} view={view} onView={changeView} matched={matched} />,
         { collapsible: false },
       );
     }
@@ -331,9 +310,9 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
     }
 
     if (block.type === 'ai_overview' || block.type === 'ai_channel_collection') {
-      const hasAi = aiEnabled && !aiHidden;
-      const showEmptyAi = aiOnly && !ai.error && shownAi.length === 0 && !shownModels.length && !ai.isLoading && !modelSubscriptions.isLoading;
-      if (aiOnly && aiHidden) return wrap(block, (
+      const hasAi = aiEnabled && (!aiHidden || modelSubscriptions.items.length > 0);
+      const showEmptyAi = aiOnly && !ai.error && (modelSubscriptions.hidden || !modelSubscriptions.error) && shownAi.length === 0 && !shownModels.length && !ai.isLoading && !modelSubscriptions.isLoading;
+      if (aiOnly && aiHidden && !modelSubscriptions.items.length) return wrap(block, (
         <div role="status" className="polaris-card px-6 py-10 text-center text-[var(--polaris-ink-2)]">
           {t('ai.modelNotFound')}
           <button type="button" onClick={timer.refresh} className="ml-3 underline">{t('ai.retry')}</button>
@@ -360,7 +339,7 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
           </div>
         ) : hasAi ? (
           <>
-            <AiModels models={shownAi} view={view} filterKey={filterKey} error={Boolean(ai.error)} loading={ai.isLoading} retry={aiOnly ? timer.refresh : () => { void ai.mutate().catch(() => undefined); }} />
+            {!aiHidden && <AiModels models={shownAi} view={view} filterKey={filterKey} error={Boolean(ai.error)} loading={ai.isLoading} retry={aiOnly ? timer.refresh : () => { void ai.mutate().catch(() => undefined); }} />}
             {!modelSubscriptions.hidden ? (
               <PublicSubscriptions category="model" items={shownModels} view={view} error={Boolean(modelSubscriptions.error)} loading={modelSubscriptions.isLoading} retry={() => void modelSubscriptions.mutate()} />
             ) : null}
@@ -379,6 +358,13 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
 
   return (
     <div className="pb-6">
+      {(expired || ((isError || configError || publicIncidents.error) && receivedAt !== null)) ? (
+        <p role="status" className="mb-5 flex items-center gap-2 text-[13px] text-[var(--polaris-ink-2)]">
+          <CloudOff size={16} aria-hidden="true" />
+          {t(expired ? 'timer.expiredData' : 'timer.staleData')}
+          <button type="button" className="shrink-0 underline underline-offset-4" onClick={timer.refresh} disabled={timer.refreshing}>{t('timer.refreshNow')}</button>
+        </p>
+      ) : null}
       {blocks.map(renderBlock)}
     </div>
   );

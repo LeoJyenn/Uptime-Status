@@ -12,7 +12,8 @@ import type { MonitorFilterStatus } from '@/types/monitor';
 import type { Tone } from '@/types/tone';
 import clsx from 'clsx';
 import { ArrowUpRight, Bot, ChevronDown, Globe, Rss } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useSnapshotExpired } from '@/components/status-page/useSnapshotExpired';
+import { useId, useMemo, useState } from 'react';
 import useSWR, { unstable_serialize, useSWRConfig } from 'swr';
 import { useFormatter, useTranslations } from 'use-intl';
 import type { PublicSubscriptionItem, SubscriptionCategory } from '../../../../shared/subscriptions';
@@ -32,7 +33,7 @@ export function usePublicSubscriptions(category: SubscriptionCategory, enabled: 
   const resource = useSWR(key, async () => {
     const items: PublicSubscriptionItem[] = []; let offset: number | null = 0;
     do { const response: { items: PublicSubscriptionItem[]; nextOffset: number | null } = await requestJson(`${url}&limit=200&offset=${offset}`, { cache: 'no-store' }); items.push(...response.items.filter(isActivePublicSubscription)); offset = response.nextOffset; } while (offset !== null);
-    return items;
+    return { items, receivedAt: Date.now() };
   }, { refreshInterval: 0, revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false });
   const hidden = resource.error instanceof ApiError && [401, 403, 404].includes(resource.error.status);
   const refresh = async () => {
@@ -41,7 +42,13 @@ export function usePublicSubscriptions(category: SubscriptionCategory, enabled: 
     const error = cache.get(unstable_serialize(key))?.error;
     if (error) throw error;
   };
-  return { ...resource, refresh, items: !enabled || hidden ? EMPTY_ITEMS : (resource.data ?? EMPTY_ITEMS), hidden };
+  const expired = useSnapshotExpired(resource.data?.receivedAt);
+  const stale = expired || Boolean(resource.error);
+  const items = useMemo(() => {
+    if (!enabled || hidden || !resource.data) return EMPTY_ITEMS;
+    return stale ? resource.data.items.map(item => ({ ...item, freshness: 'stale' as const })) : resource.data.items;
+  }, [enabled, hidden, resource.data, stale]);
+  return { ...resource, refresh, items, hidden, expired };
 }
 
 export function subscriptionBucket(item: PublicSubscriptionItem): MonitorStatusKey {
@@ -49,7 +56,7 @@ export function subscriptionBucket(item: PublicSubscriptionItem): MonitorStatusK
 }
 
 export function filterSubscriptions(items: PublicSubscriptionItem[], search: string, filter: MonitorFilterStatus) {
-  return items.filter(item => `${item.name} ${item.source.name} ${item.modelId || ''} ${item.group || ''}`.toLowerCase().includes(search.toLowerCase()) && (filter === 'all' || subscriptionBucket(item) === filter));
+  return items.filter(item => `${item.name} ${item.source.name} ${item.modelId || ''} ${item.group || ''}`.toLowerCase().includes(search.trim().toLowerCase()) && (filter === 'all' || subscriptionBucket(item) === filter));
 }
 
 /** The state a visitor should read: the status only while the data is current. / 访客应看到的状态：数据有效时显示来源状态，否则显示数据状态。 */
@@ -192,7 +199,7 @@ function MetaLine({ item, error }: { item: PublicSubscriptionItem; error: boolea
   const tone: Tone = stateTone(state);
   const at = item.mode === 'heartbeat' ? item.observation?.observedAt : item.observation?.fetchedAt;
   const parts: React.ReactNode[] = [];
-  if (presentation?.showLatency !== false && item.observation?.latencyMs != null && tone !== 'down') parts.push(<span className="polaris-num">{Math.round(item.observation.latencyMs)} ms</span>);
+  if (presentation?.showLatency !== false && !error && item.freshness === 'current' && item.observation?.latencyMs != null && tone !== 'down') parts.push(<span className="polaris-num">{Math.round(item.observation.latencyMs)} ms</span>);
   if (at) parts.push(<span className="text-[var(--polaris-ink-4)]" title={t(item.mode === 'heartbeat' ? 'observedAt' : 'fetchedAt', { time: new Date(at * 1000).toLocaleString() })}>{ago(at)}</span>);
   if (item.modelId) parts.push(<span className="truncate font-mono text-[11.5px]">{item.modelId}</span>);
   return (

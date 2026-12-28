@@ -57,6 +57,8 @@ export interface Monitor {
   source?: 'worker' | 'server' | 'agent' | 'multi';
   sourceId?: string;
   sourceName?: string | null;
+  /** Local projection only. Never persist a cached feed failure as a probe result. */
+  snapshotStale?: boolean;
   sourceAvailable?: boolean;
   /** The Agent source is available but has no completed probe result yet. / Agent 来源可用，但尚无完成的探测结果。 */
   sourcePending?: boolean;
@@ -103,4 +105,4 @@ export interface MonitorResponse {
  *
  * `warn` 单独筛选附加项警告（证书、域名、DNS 或延迟），与正在重试的检查区分。
  */
-export type MonitorFilterStatus = 'all' | 'up' | 'down' | 'warn' | 'pending';
+export type MonitorFilterStatus = 'all' | 'up' | 'down' | 'warn' | 'pending' | 'unknown';

@@ -57,9 +57,9 @@ import {
   validateMultiProbeSelection,
 } from '../../frontend/src/admin/monitors/multi-probe';
 import { readingLabel, toneForStatus } from '../../frontend/src/admin/monitors/presentation';
-import { getMonitorStatusKey, selectSystemStatus } from '../../frontend/src/lib/monitor-status.ts';
+import { calculateMonitorStatusCounts, getMonitorStatusKey, selectSystemStatus } from '../../frontend/src/lib/monitor-status.ts';
 import { filterMonitorByStatus } from '../../frontend/src/components/status-page/monitor-filters.ts';
-import { STATUS_RAIL, beatStatus } from '../../frontend/src/components/status-page/status.ts';
+import { STATUS_RAIL, beatStatus, monitorStatus, readingText } from '../../frontend/src/components/status-page/status.ts';
 import { ICON_PATH, ICON_VERSION, resolveSiteIconUrl } from '../../frontend/src/lib/icon-proxy.ts';
 import { BRAND_ICON_PATH, BRAND_ICON_VERSION } from '../../backends/worker/src/lib/brand.ts';
 
@@ -194,6 +194,27 @@ for (const [status, expected] of [[0, 'down'], [1, 'up'], [2, 'warn'], [4, 'pend
 }
 eq('unavailable source does not match a heartbeat filter', filterMonitorByStatus({ ...monitorFixture, sourceAvailable: false }, 'warn', { 1: [heartbeat(2)] }), false);
 eq('no heartbeat does not match a heartbeat filter', filterMonitorByStatus(monitorFixture, 'up', {}), false);
+for (const [message, monitor, beats] of [
+  ['no checks', monitorFixture, []],
+  ['unavailable source', { ...monitorFixture, sourceAvailable: false }, [heartbeat(1)]],
+  ['failed refresh', { ...monitorFixture, snapshotStale: true }, [heartbeat(1)]],
+  ['expired failure', { ...monitorFixture, snapshotStale: true }, [heartbeat(0)]],
+]) {
+  const data = { 1: beats };
+  const groups = [{ monitorList: [monitor] }, { monitorList: [monitor] }];
+  const summary = calculateMonitorStatusCounts(groups, data);
+  eq(`${message}: unknown filter`, filterMonitorByStatus(monitor, 'unknown', data), true);
+  eq(`${message}: not up`, filterMonitorByStatus(monitor, 'up', data), false);
+  eq(`${message}: not down`, filterMonitorByStatus(monitor, 'down', data), false);
+  eq(`${message}: badge`, monitorStatus(monitor, beats), 'unknown');
+  eq(`${message}: count once`, summary.unknown, 1);
+  eq(`${message}: headline`, selectSystemStatus(summary), 'unknown');
+  if (monitor.snapshotStale) {
+    eq(`${message}: no live latency`, readingText(monitor, [{ ...beats[0], ping: 40 }]), null);
+    eq(`${message}: history preserved`, beatStatus(beats[0]), beats[0].status === 1 ? 'up' : 'down');
+  }
+}
+
 eq('warning rail color', STATUS_RAIL[beatStatus(heartbeat(2))], 'bg-warning');
 eq('pending rail color', STATUS_RAIL[beatStatus(heartbeat(4))], 'bg-warning');
 

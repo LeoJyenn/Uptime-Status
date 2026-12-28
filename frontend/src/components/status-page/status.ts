@@ -1,4 +1,4 @@
-import { getLatestHeartbeat, getMonitorStatusKey, type MonitorStatusKey } from '@/lib/monitor-status';
+import { currentMonitorStatus, getLatestHeartbeat, getMonitorStatusKey, type MonitorStatusKey } from '@/lib/monitor-status';
 import type { Heartbeat, Monitor } from '@/types/monitor';
 
 
@@ -38,10 +38,7 @@ export const STATUS_KEY: Record<PublicStatus, string> = {
   unknown: 'common.status.unknown',
 };
 
-export function monitorStatus(monitor: Monitor, heartbeats: Heartbeat[] | undefined): PublicStatus {
-  const latest = getLatestHeartbeat(heartbeats);
-  return getMonitorStatusKey(latest?.status, monitor.sourceAvailable !== false);
-}
+export const monitorStatus = currentMonitorStatus;
 
 /** The status a single heartbeat stands for. / 单次心跳代表的状态。 */
 export function beatStatus(beat: Heartbeat): PublicStatus {
@@ -50,7 +47,7 @@ export function beatStatus(beat: Heartbeat): PublicStatus {
 
 /** Latest reading as display text: latency for probes, CPU for agent monitors. / 最新读数的显示文本：探测显示延迟，Agent 监控项显示 CPU。 */
 export function readingText(monitor: Monitor, heartbeats: Heartbeat[] | undefined): string | null {
-  if (monitor.type === 'push') return null;
+  if (monitor.snapshotStale || monitor.type === 'push') return null;
   const last = getLatestHeartbeat(heartbeats);
   if (!last || last.ping === null || !Number.isFinite(last.ping)) return null;
   if (monitor.type === 'agent') return `CPU ${Math.round(last.ping)}%`;

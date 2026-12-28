@@ -68,6 +68,7 @@ export function Toolbar({
     { value: 'down', label: t(aiOnly ? 'ai.down' : 'node.statusFilter.down'), count: counts.down },
     { value: 'warn', label: t('common.status.warn'), count: counts.warn },
     { value: 'pending', label: t('node.statusFilter.pending'), count: counts.pending },
+    { value: 'unknown', label: t('common.status.unknown'), count: counts.unknown },
   ];
   const shown = options.filter((option) => option.value === 'all' || (option.count ?? 0) > 0 || option.value === filterStatus);
 

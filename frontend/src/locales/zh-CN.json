@@ -21,6 +21,7 @@
     "refreshSuccess": "刷新成功",
     "pausedInfo": "自动刷新已暂停",
     "resumedInfo": "自动刷新已恢复",
+    "expiredData": "部分数据已过期，相关状态暂时未知。",
     "staleData": "刷新失败，当前显示上次收到的数据。"
   },
   "locale": {

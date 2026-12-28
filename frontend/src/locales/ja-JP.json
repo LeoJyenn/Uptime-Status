@@ -21,6 +21,7 @@
     "refreshSuccess": "更新成功",
     "pausedInfo": "自動更新を一時停止しました",
     "resumedInfo": "自動更新を再開しました",
+    "expiredData": "一部のデータが古いため、更新するまで該当する状態は不明です。",
     "staleData": "更新に失敗しました。最後に取得したデータを表示しています。"
   },
   "locale": {

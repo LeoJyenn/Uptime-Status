@@ -21,6 +21,7 @@
     "refreshSuccess": "Refresh successful",
     "pausedInfo": "Auto refresh paused",
     "resumedInfo": "Auto refresh resumed",
+    "expiredData": "Some data has expired. Affected statuses are unknown until refreshed.",
     "staleData": "Refresh failed. Showing the last data received."
   },
   "locale": {

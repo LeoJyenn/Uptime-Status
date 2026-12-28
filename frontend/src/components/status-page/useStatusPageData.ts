@@ -1,6 +1,8 @@
 
 import { requestJson } from '@/api/client';
-import { isRetryableApiError } from '@/api/errors';
+import { useCallback, useMemo } from 'react';
+import { useSnapshotExpired } from './useSnapshotExpired';
+import { ApiError, isRetryableApiError } from '@/api/errors';
 import { publicApiUrl } from '@/api/public-url';
 import { usePageConfig, usePageConfigKey } from '@/components/context/PageConfigContext';
 import { fetchPublicConfig, publicConfigKey } from '@/config/api';
@@ -35,27 +37,40 @@ export const SWR_KEYS = {
 
 export function usePublicIncidents(enabled = true) {
   const { pageId } = usePageConfig();
-  return useSWR<{ incidents: PublicIncident[] }>(enabled ? SWR_KEYS.INCIDENTS(pageId) : null, fetcher, {
+  const key = enabled ? SWR_KEYS.INCIDENTS(pageId) : null;
+  const resource = useSWR<{ incidents: PublicIncident[] }>(key, fetcher, {
     revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false,
   });
+  const refresh = useFeedRefresh(key, resource.mutate);
+  return { ...resource, refresh };
+}
+
+// Bound revalidation records the failure with the cached response. SWR resolves
+// mutate() even on errors, so also surface the error to the refresh control.
+function useFeedRefresh(key: string | null, revalidate: () => Promise<unknown>) {
+  const { cache } = useSWRConfig();
+  return useCallback(async () => {
+    if (!key) return;
+    await revalidate();
+    const error = cache.get(key)?.error;
+    if (error) throw error;
+  }, [key, revalidate, cache]);
 }
 
 export function usePublicAiModels(enabled = true) {
   const { pageId } = usePageConfig();
   const key = enabled ? SWR_KEYS.AI(pageId) : null;
-  const { cache } = useSWRConfig();
   const resource = useSWR<{ models: PublicAiModel[]; receivedAt: number }>(key, fetcher, {
     revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false,
   });
-  // Revalidation updates SWR's error field. Mutating with a rejected promise
-  // instead leaves previous data looking current even when the request failed.
-  const refresh = async () => {
-    if (!key) return;
-    await resource.mutate();
-    const error = cache.get(key)?.error;
-    if (error) throw error;
-  };
-  return { ...resource, refresh };
+  const refresh = useFeedRefresh(key, resource.mutate);
+  const expired = useSnapshotExpired(resource.data?.receivedAt);
+  const data = useMemo(() => !expired || !resource.data ? resource.data : ({
+    ...resource.data, models: resource.data.models.map(model => ({
+      ...model, live: { ...model.live, freshness: 'stale' as const, skipReason: null },
+    })),
+  }), [resource.data, expired]);
+  return { ...resource, data, expired, refresh };
 }
 
 /**
@@ -126,25 +141,36 @@ export async function prefetchSWRKey<T>(key: string, options: PrefetchOptions = 
  */
 export function useMonitorData(config?: SWRConfiguration, enabled = true) {
   const { pageId } = usePageConfig();
-
+  const key = enabled ? SWR_KEYS.MONITOR(pageId) : null;
   const {
     data,
     error,
     isLoading,
     mutate: revalidate,
-  } = useSWR<MonitorResponse & { receivedAt: number }>(enabled ? SWR_KEYS.MONITOR(pageId) : null, fetcher, {
+  } = useSWR<MonitorResponse & { receivedAt: number }>(key, fetcher, {
     ...DEFAULT_SWR_CONFIG,
     refreshInterval: 0,
     revalidateOnReconnect: false,
     shouldRetryOnError: false,
-    keepPreviousData: true, // 页面切换时保留旧数据，避免闪烁 / Keep previous data during page switches to prevent flicker
+    keepPreviousData: false,
     ...config,
   });
 
+  const refresh = useFeedRefresh(key, revalidate);
+  const hidden = error instanceof ApiError && [401, 403, 404].includes(error.status);
+  const snapshot = hidden || !enabled ? undefined : data;
+  const expired = useSnapshotExpired(snapshot?.receivedAt);
+  const stale = expired || Boolean(error);
+  const monitorGroups = useMemo(() => {
+    const groups = snapshot?.monitorGroups ?? EMPTY_GROUPS;
+    return !stale ? groups : groups.map(group => ({ ...group,
+      monitorList: group.monitorList.map(monitor => ({ ...monitor, snapshotStale: true })),
+    }));
+  }, [snapshot, stale]);
   return {
-    monitorGroups: data?.monitorGroups ?? EMPTY_GROUPS,
-    receivedAt: data?.receivedAt ?? null,
-    monitoringData: data?.data ?? EMPTY_DATA,
+    monitorGroups, expired, refresh,
+    receivedAt: snapshot?.receivedAt ?? null,
+    monitoringData: snapshot?.data ?? EMPTY_DATA,
     isLoading,
     isError: !!error,
     error,
@@ -160,39 +186,25 @@ export function useMonitorData(config?: SWRConfiguration, enabled = true) {
  */
 export function useMonitor(monitorId: number | string, config?: SWRConfiguration) {
   const numericId = typeof monitorId === 'string' ? Number.parseInt(monitorId, 10) : monitorId;
-  const { pageId } = usePageConfig();
-
-  const {
-    data,
-    error,
-    isLoading,
-    mutate: revalidate,
-  } = useSWR<MonitorResponse>(SWR_KEYS.MONITOR(pageId), fetcher, {
-    ...DEFAULT_SWR_CONFIG,
-    refreshInterval: 0,
-    revalidateOnReconnect: false,
-    shouldRetryOnError: false,
-    ...config,
-  });
-
-  const monitor = data?.monitorGroups
-    ?.flatMap(group => group.monitorList)
+  const { monitorGroups, monitoringData: feed, isLoading, error, revalidate, refresh, expired } = useMonitorData(config);
+  const monitor = monitorGroups
+    .flatMap(group => group.monitorList)
     .find(m => m.id === numericId);
 
   const monitoringData: MonitoringData = {
     heartbeatList: {
-      [numericId]: data?.data?.heartbeatList[numericId] || [],
+      [numericId]: feed.heartbeatList[numericId] || [],
     },
     uptimeList: {
-      [`${numericId}_24`]: data?.data?.uptimeList[`${numericId}_24`] ?? null,
+      [`${numericId}_24`]: feed.uptimeList[`${numericId}_24`] ?? null,
     },
     uptimeCoverage: {
-      [`${numericId}_24`]: data?.data?.uptimeCoverage?.[`${numericId}_24`] ?? 0,
+      [`${numericId}_24`]: feed.uptimeCoverage?.[`${numericId}_24`] ?? 0,
     },
   };
 
   return {
-    monitor,
+    monitor, refresh, expired,
     monitoringData,
     isLoading,
     isError: !!error,
@@ -210,14 +222,4 @@ export function useConfig(config?: SWRConfiguration) {
   const key = usePageConfigKey();
   const { data, error, isLoading, refresh: revalidate } = usePublicConfigResource(key, config);
   return { config: data, isLoading, isError: !!error, error, revalidate };
-}
-
-/** Refresh the monitor/config payloads for a page; reject fetch errors so refresh controls can report failure. / 刷新页面监控和配置数据；请求失败时拒绝，使刷新控件能够报告错误。 */
-export function revalidateData(pageId: string, key?: string, refreshConfig?: () => Promise<unknown>) {
-  const refresh = (key: string) => mutate(key, fetcher(key), { revalidate: false, throwOnError: true });
-  if (key) {
-    return refresh(key);
-  }
-
-  return Promise.all([refresh(SWR_KEYS.MONITOR(pageId)), refreshConfig ? refreshConfig() : refresh(SWR_KEYS.CONFIG(pageId))]);
 }

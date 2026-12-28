@@ -21,6 +21,7 @@
     "refreshSuccess": "Atualização concluída",
     "pausedInfo": "Atualização automática pausada",
     "resumedInfo": "Atualização automática retomada",
+    "expiredData": "Alguns dados expiraram. Os respectivos estados são desconhecidos até a próxima atualização.",
     "staleData": "Falha ao atualizar. Exibindo os últimos dados recebidos."
   },
   "locale": {
