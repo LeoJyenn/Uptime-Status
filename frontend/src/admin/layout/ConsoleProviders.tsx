@@ -1,11 +1,17 @@
 import { HeroUIProvider } from '@heroui/react';
 import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import { AuthProvider } from '../../auth/AuthContext';
 
 /** Lazy providers for account and console routes; anonymous status pages do not probe the session. / 账户和控制台路由的延迟加载 Provider；匿名状态页面不检查会话。 */
 export function ConsoleProviders({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
   return (
-    <HeroUIProvider reducedMotion="never" disableRipple>
+    <HeroUIProvider navigate={href => {
+      // React Aria preserves native modified clicks, downloads and cross-origin links.
+      if (href === '/' || href === '/ai' || href === '/servers') void navigate(href);
+      else window.location.assign(href);
+    }} reducedMotion="never" disableRipple>
       <AuthProvider>{children}</AuthProvider>
     </HeroUIProvider>
   );

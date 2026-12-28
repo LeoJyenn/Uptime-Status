@@ -1,3 +1,4 @@
+import { recentlyWarmed } from '@/api/public-warm';
 import { ApiError } from '@/api/errors';
 import { fetchPublicConfig, publicConfigKey } from './api';
 import { applyPreviewDraft, usePreviewDraft } from './preview-draft';
@@ -9,10 +10,10 @@ export function usePublicConfigResource(key: string | null, options?: SWRConfigu
   const resource = useSWR(key, fetchPublicConfig, {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
-    revalidateIfStale: false,
+    revalidateIfStale: !recentlyWarmed(key),
     shouldRetryOnError: false,
     dedupingInterval: 3000,
-    keepPreviousData: true,
+    keepPreviousData: false,
     ...options,
   });
   const draft = usePreviewDraft();

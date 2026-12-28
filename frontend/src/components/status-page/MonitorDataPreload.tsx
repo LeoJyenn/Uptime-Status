@@ -1,3 +1,4 @@
+import { hasPublicRequest } from '@/api/public-warm';
 import { publicApiUrl } from '@/api/public-url';
 
 interface MonitorDataPreloadProps {
@@ -12,6 +13,7 @@ interface MonitorDataPreloadProps {
  * 注入 `<link rel="preload">` 提示，使浏览器在客户端 SWR Hook 挂载前开始请求数据。
  */
 export function MonitorDataPreload({ pageId }: MonitorDataPreloadProps) {
+  if (hasPublicRequest(publicApiUrl('/api/public/monitors', pageId))) return null;
   return (
     <>
       <link

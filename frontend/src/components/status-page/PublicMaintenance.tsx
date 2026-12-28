@@ -1,5 +1,6 @@
 import { ArrowUpRight, CalendarClock, Wrench } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { PublicNavigation } from './PageNavButtons';
 import { Outlet } from 'react-router';
 import { useTranslations } from 'use-intl';
 import { useLocale } from '@/i18n/IntlProvider';
@@ -187,7 +188,7 @@ export function PublicMaintenance() {
           </div>
         </aside>
       )}
-      <Outlet />
+      <PublicNavigation><Outlet /></PublicNavigation>
     </>
   );
 }

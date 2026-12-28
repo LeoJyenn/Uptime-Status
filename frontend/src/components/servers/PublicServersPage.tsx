@@ -12,15 +12,13 @@ import { PROJECT_NAME } from '@/lib/project';
 import { RouteError } from '@/routes/RouteStates';
 import clsx from 'clsx';
 import { AlertTriangle, Keyboard, Monitor, RefreshCw, Timer } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useTranslations } from 'use-intl';
 import type { PublicServer } from '../../../../shared/public-servers';
 import { BRAND_BLUE, BRAND_RING_PATH, RING, TIGHT_VIEWBOX } from '../../../../shared/brand-mark';
-import { CompareView } from './CompareView';
 import { COMPARE_LIMIT, compareIds, selectServers, serverFilters, type DetailResponse, type FleetResponse, type ServerPageConfig, type ServerView } from './model';
 import { ServerHero } from './ServerHero';
-import { ServerDetail } from './ServerDetail';
 import { CompareTray, ServerList } from './ServerList';
 import { useServerData } from './useServerData';
 import { useLiveSamples, usePins, useRefreshInterval, refreshIntervals } from './useVisitorState';
@@ -29,6 +27,9 @@ import { countryCode } from './geo';
 import { FilterSelect } from './FilterSelect';
 import './servers.css';
 
+const CompareView = lazy(() => import('./CompareView').then(m => ({ default: m.CompareView })));
+const loadDetail = () => import('./ServerDetail').then(m => ({ default: m.ServerDetail }));
+const ServerDetail = lazy(loadDetail);
 const EMPTY: PublicServer[] = [];
 const ROUTE_KEYS = ['compare', 'wall'];
 
@@ -74,7 +75,10 @@ export function PublicServersPage({ config, configError, configRefreshing, onRef
   const viewParam = params.get('view');
   const hasRegion = servers.some(server => countryCode(server.region) !== null);
   const view: ServerView = viewParam === 'list' || viewParam === 'cards' || viewParam === 'map' && hasRegion ? viewParam : presentation.layout;
-  const filters = serverFilters(params);
+  const filters = useMemo(() => serverFilters(params), [params]);
+  useEffect(() => {
+    if (id) void loadDetail().catch(() => undefined);
+  }, [id]);
   const wall = params.get('wall') === '1';
   const compare = id ? [] : compareIds(params.get('compare'));
   const visible = useMemo(() => selectServers(servers, filters, locale), [servers, filters.query, filters.status, filters.group, filters.tag, filters.region, filters.sort, locale]);
@@ -239,15 +243,15 @@ export function PublicServersPage({ config, configError, configRefreshing, onRef
         {!fleet.data && fleet.error ? <RouteError code="render" error={fleet.error} onRetry={refresh} embedded />
           : !fleet.data ? <Skeleton />
           : id ? (
-            current ? <ServerDetail server={current} history={detail.data!.history} historyStatus={detail.error ? 'unavailable' : detail.data!.history_status} historySampled={detail.data!.history_sampled} onRetryHistory={() => void detail.refresh()} serverNow={detail.data!.now} now={now} samples={live[current.id]} showHistory={presentation.showHistory} accent={presentation.accent}
+            current ? <Suspense fallback={<Skeleton detail />}><ServerDetail server={current} history={detail.data!.history} historyStatus={detail.error ? 'unavailable' : detail.data!.history_status} historySampled={detail.data!.history_sampled} onRetryHistory={() => void detail.refresh()} serverNow={detail.data!.now} now={now} samples={live[current.id]} showHistory={presentation.showHistory} accent={presentation.accent}
                 listHref={href()} prev={prev ? { href: href(prev.id), name: prev.name } : null} next={next ? { href: href(next.id), name: next.name } : null}
                 pinned={pins.includes(current.id)} onPin={() => togglePin(current.id)} selected={selection.includes(current.id)} selectionFull={selection.length >= COMPARE_LIMIT}
                 pageActions={pageActions}
-                onSelect={() => toggleSelect(current.id)} onTag={tag => navigate(`/servers?${new URLSearchParams([...new URLSearchParams(listQuery), ['tag', tag]]).toString()}`)} />
+                onSelect={() => toggleSelect(current.id)} onTag={tag => navigate(`/servers?${new URLSearchParams([...new URLSearchParams(listQuery), ['tag', tag]]).toString()}`)} /></Suspense>
               : detail.error ? <RouteError code={detail.error instanceof ApiError && detail.error.status === 404 ? 'notFound' : 'render'} error={detail.error} onRetry={refresh} embedded />
               : <Skeleton detail />
           )
-          : compare.length ? <CompareView ids={compare} servers={servers} now={now} onRefreshingChange={setCompareRefreshing} onRefreshReady={registerComparison} showHistory={presentation.showHistory} accent={presentation.accent} backHref={href()} hrefOf={serverId => href(serverId)} onRemove={removeCompared} pageActions={pageActions} />
+          : compare.length ? <Suspense fallback={<Skeleton />}><CompareView ids={compare} servers={servers} now={now} onRefreshingChange={setCompareRefreshing} onRefreshReady={registerComparison} showHistory={presentation.showHistory} accent={presentation.accent} backHref={href()} hrefOf={serverId => href(serverId)} onRemove={removeCompared} pageActions={pageActions} /></Suspense>
           : <ServerList servers={servers} visible={visible} live={live} now={now} filters={filters} view={view} density={presentation.density} columns={presentation.columns}
               pins={pins} selection={selection} href={href} change={change} clear={clear} onPin={togglePin} onSelect={toggleSelect} onClearSelection={() => setSelection([])} onCompare={openCompare} searchRef={searchRef} />}
         {id ? <CompareTray servers={servers} selection={selection} onRemove={toggleSelect} onClear={() => setSelection([])} onCompare={openCompare} /> : null}

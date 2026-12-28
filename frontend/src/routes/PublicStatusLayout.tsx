@@ -1,3 +1,4 @@
+import { PublicPending } from '@/components/status-page/PageNavButtons';
 import { ApiError } from '@/api/errors';
 import { PageConfigProvider } from '@/components/context/PageConfigContext';
 import { PresentationViewContext, usePresentationView } from '@/components/context/PresentationViewContext';
@@ -53,7 +54,7 @@ export function PublicStatusLayout() {
       ? <RouteError code="notFound" />
       : error
         ? <RouteError code="render" error={error} onRetry={() => { void refresh().catch(() => undefined); }} />
-        : <RouteLoading />;
+        : <PublicPending />;
   }
   if (!data.presentation.configured || !data.presentation.enabled) return <RouteError code="notFound" />;
   const config = toPageConfig(data);
@@ -61,7 +62,7 @@ export function PublicStatusLayout() {
   if (data.presentation.kind === 'agent') {
     return (
       <PresentationViewContext.Provider value={data.presentation}>
-        <Suspense fallback={<RouteLoading />}>
+        <Suspense fallback={<PublicPending />}>
           <PublicServersPage config={data} configError={error} configRefreshing={isValidating} onRefreshConfig={refresh} />
         </Suspense>
       </PresentationViewContext.Provider>
@@ -73,7 +74,7 @@ export function PublicStatusLayout() {
       <PresentationViewContext.Provider value={data.presentation}>
         <StatusPageShell>
           {data.presentation.kind !== 'ai' ? <MonitorDataPreload pageId={config.pageId} /> : null}
-          <Suspense fallback={<RouteLoading />}>
+          <Suspense fallback={<RouteLoading embedded />}>
             <Outlet />
           </Suspense>
         </StatusPageShell>

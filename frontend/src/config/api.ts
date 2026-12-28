@@ -1,3 +1,4 @@
+import { readPublic } from '@/api/public-warm';
 import { requestJson } from '@/api/client';
 import { publicApiUrl } from '@/api/public-url';
 import type { PresentationView } from '@/components/context/PresentationViewContext';
@@ -13,8 +14,8 @@ export interface PublicConfigResponse extends UiConfig, GlobalConfig {
   timestamp?: number;
 }
 
-export const publicConfigKey = (pageId?: string) => publicApiUrl('/api/public/config', pageId);
-export const fetchPublicConfig = (key: string) => requestJson<PublicConfigResponse>(key);
+export const publicConfigKey = (pageId?: string, location?: Parameters<typeof publicApiUrl>[2]) => publicApiUrl('/api/public/config', pageId, location);
+export const fetchPublicConfig = (key: string) => readPublic(key, () => requestJson<PublicConfigResponse>(key));
 
 export function toPageConfig(payload: PublicConfigResponse): PublicConfig {
   return {

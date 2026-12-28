@@ -16,17 +16,19 @@ const cache = new Map<string, { data: unknown; updatedAt: number }>();
 const prefetching = new Map<string, Promise<void>>();
 
 /** Warm the cache (and only the cache) for a path, e.g. before navigating. */
-export function prefetchServerData(path: string, maxAgeMs = 15_000): Promise<void> {
+export function prefetchServerData(path: string, maxAgeMs = 15_000, target?: URL): Promise<void> {
   // The source page may be /ai or /. Resolve against the target view and
   // never share results with a theme preview.
-  path = publicApiUrl(path, undefined, { origin: window.location.origin, pathname: '/servers', search: '' });
+  path = publicApiUrl(path, undefined, target ?? { origin: window.location.origin, pathname: '/servers', search: '' });
   const hit = cache.get(path);
   if (hit && Date.now() - hit.updatedAt < maxAgeMs) return Promise.resolve();
   const pending = prefetching.get(path);
   if (pending) return pending;
   const task = requestJson(path)
     .then(data => { cache.set(path, { data, updatedAt: Date.now() }); })
-    .catch(() => undefined)
+    .catch(error => {
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) cache.delete(path);
+    })
     .finally(() => { prefetching.delete(path); });
   prefetching.set(path, task);
   return task;
@@ -79,7 +81,8 @@ export function useServerData<T>(path: string | null, interval = 0) {
     if (pending) {
       void pending.then(() => {
         if (!live || request.current) return;
-        if (cache.has(path)) setState(cachedState<T>(path));
+        const hit = cache.get(path);
+        if (hit && Date.now() - hit.updatedAt < 3000) setState(cachedState<T>(path));
         else void refresh();
       });
     } else {

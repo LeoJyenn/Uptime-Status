@@ -100,7 +100,7 @@ export function GroupSection({
   const down = statuses.filter((status) => status === 'down').length;
   const total = statuses.length;
   const mix = ORDER.map((status) => ({ status, n: statuses.filter((s) => s === status).length })).filter((row) => row.n > 0);
-  const delay = Math.min(index, 5) * 28;
+  const delay = Math.min(index, 5) * 14;
 
   return (
     <section className="polaris-rise mb-10 last:mb-0" style={{ animationDelay: reduced ? '0ms' : `${delay}ms` }}>

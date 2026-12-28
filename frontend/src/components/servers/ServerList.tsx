@@ -16,14 +16,13 @@ import { useReducedMotion } from '@/lib/useReducedMotion';
 import clsx from 'clsx';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, GitCompareArrows, Search, Server, SlidersHorizontal, Star, X } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 import { useMediaQuery } from 'usehooks-ts';
 import type { PublicServer } from '../../../../shared/public-servers';
 import { FilterSelect } from './FilterSelect';
 import { FleetStrip } from './FleetStrip';
 import { countryCode, countryName } from './geo';
-import { MapOverview, MapView } from './MapView';
 import { COMPARE_LIMIT, NO_REGION, regionKey, selectServers, serverSorts, serverStates, stateOf, type ServerFilters, type ServerSort, type ServerView } from './model';
 import { ServerCard } from './ServerCard';
 import { ServerTable, type TableSection } from './ServerTable';
@@ -38,6 +37,10 @@ export interface ListProps {
   onPin: (id: string) => void; onSelect: (id: string) => void; onClearSelection: () => void; onCompare: () => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
 }
+
+const MapOverview = lazy(() => import('./MapView').then(m => ({ default: m.MapOverview })));
+const MapView = lazy(() => import('./MapView').then(m => ({ default: m.MapView })));
+const mapFallback = <div className="polaris-shimmer min-h-32 rounded-xl" aria-busy="true" />;
 
 /**
  * The list route: renders blocks dynamically according to agent.list pageLayout
@@ -63,8 +66,8 @@ export function ServerList(props: ListProps) {
   const tags = useMemo(() => [...new Map(servers.flatMap(server => server.tags.map(tag => [tag.id, tag] as const))).values()], [servers]);
   const counts = useMemo(() => Object.fromEntries(serverStates.map(state => [state, servers.filter(server => stateOf(server) === state).length])), [servers]);
   const filtered = Boolean(filters.query || filters.group || filters.tag || filters.region || filters.status !== 'all');
-  const pinned = visible.filter(server => pins.includes(server.id));
-  const rest = visible.filter(server => !pins.includes(server.id));
+  const pinned = useMemo(() => visible.filter(server => pins.includes(server.id)), [visible, pins]);
+  const rest = useMemo(() => visible.filter(server => !pins.includes(server.id)), [visible, pins]);
   const sections = useMemo(() => {
     if (filters.sort !== 'default' || !groups.length) return [{ key: 'all', label: '', rows: rest }];
     const map = new Map<string, { key: string; label: string; rows: PublicServer[] }>();
@@ -153,13 +156,15 @@ export function ServerList(props: ListProps) {
           hoveredBlockId={preview.hoveredBlockId}
           onSelectBlock={preview.selectBlock}
         >
-          <MapOverview
-            servers={overviewServers}
-            region={filters.region}
-            onRegion={code => change('region', code)}
-            expanded={block.props?.expanded === true}
-            collapsible={narrow && !block.collapsed}
-          />
+          <Suspense fallback={mapFallback}>
+            <MapOverview
+              servers={overviewServers}
+              region={filters.region}
+              onRegion={code => change('region', code)}
+              expanded={block.props?.expanded === true}
+              collapsible={narrow && !block.collapsed}
+            />
+          </Suspense>
         </LayoutBlockWrapper>
       );
     }
@@ -217,7 +222,7 @@ export function ServerList(props: ListProps) {
           onSelectBlock={preview.selectBlock}
         >
           {!servers.length ? <Empty title={t('empty')} hint={t('emptyHint')} />
-            : view === 'map' && hasRegion && visible.length > 0 ? <MapView servers={overviewServers} region={filters.region} onRegion={code => change('region', code)} href={id => href(id)} now={props.now} />
+            : view === 'map' && hasRegion && visible.length > 0 ? <Suspense fallback={mapFallback}><MapView servers={overviewServers} region={filters.region} onRegion={code => change('region', code)} href={id => href(id)} now={props.now} /></Suspense>
             : !visible.length ? <Empty title={t('noMatches')} hint={t('noMatchesHint')} action={<button type="button" className="server-button" onClick={clearFilters}>{t('clearFilters')}</button>} />
             : table ? <ServerTable sections={tableSections} hrefOf={id => href(id)} samplesOf={id => props.live[id]} pins={pins} selection={selection} sort={filters.sort} onSort={(sort: ServerSort) => change('sort', sort === 'default' ? '' : sort)} {...common} />
             : <div className="flex flex-col gap-7">

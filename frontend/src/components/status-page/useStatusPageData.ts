@@ -1,15 +1,16 @@
 
+import { readPublic, recentlyWarmed, warmPublic } from '@/api/public-warm';
 import { requestJson } from '@/api/client';
 import { useCallback, useMemo } from 'react';
 import { useSnapshotExpired } from './useSnapshotExpired';
 import { ApiError, isRetryableApiError } from '@/api/errors';
 import { publicApiUrl } from '@/api/public-url';
 import { usePageConfig, usePageConfigKey } from '@/components/context/PageConfigContext';
-import { fetchPublicConfig, publicConfigKey } from '@/config/api';
+import { publicConfigKey } from '@/config/api';
 import { usePublicConfigResource } from '@/config/usePublicConfig';
 import type { MonitorResponse, MonitoringData } from '@/types/monitor';
 import type { SWRConfiguration } from 'swr';
-import useSWR, { mutate, useSWRConfig } from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import type { PublicAiModel } from '../../../../shared/ai-management';
 import type { PublicIncident } from '@/lib/status-operations';
 
@@ -19,18 +20,20 @@ import type { PublicIncident } from '@/lib/status-operations';
  * @returns 解析后的 JSON data / Parsed JSON data
  * @throws 请求失败抛出错误 / Throws if the request fails
  */
-const fetcher = async <T>(url: string): Promise<T> => {
-  if (url.split('?')[0].endsWith('/api/public/config')) return fetchPublicConfig(url) as Promise<T>;
+const loadFeed = async <T>(url: string): Promise<T> => {
+  if (url.split('?')[0].endsWith('/api/public/config')) return requestJson<T>(url);
   const data = await requestJson<Record<string, unknown>>(url);
   return { ...data, receivedAt: Date.now() } as T;
 };
+const fetcher = <T>(url: string) => readPublic(url, () => loadFeed<T>(url));
+type Target = Parameters<typeof publicApiUrl>[2];
 
 /**
  * SWR Cache Key / SWR 缓存键
  */
 export const SWR_KEYS = {
-  MONITOR: (pageId: string) => publicApiUrl('/api/public/monitors', pageId),
-  AI: (pageId: string) => publicApiUrl('/api/public/ai/models', pageId),
+  MONITOR: (pageId: string, target?: Target) => publicApiUrl('/api/public/monitors', pageId, target),
+  AI: (pageId: string, target?: Target) => publicApiUrl('/api/public/ai/models', pageId, target),
   INCIDENTS: (pageId: string) => publicApiUrl('/api/public/incidents', pageId),
   CONFIG: publicConfigKey,
 };
@@ -61,6 +64,7 @@ export function usePublicAiModels(enabled = true) {
   const { pageId } = usePageConfig();
   const key = enabled ? SWR_KEYS.AI(pageId) : null;
   const resource = useSWR<{ models: PublicAiModel[]; receivedAt: number }>(key, fetcher, {
+    revalidateIfStale: !recentlyWarmed(key),
     revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false,
   });
   const refresh = useFeedRefresh(key, resource.mutate);
@@ -93,45 +97,8 @@ interface PrefetchOptions {
 
 const EMPTY_GROUPS: MonitorResponse['monitorGroups'] = [];
 const EMPTY_DATA: MonitoringData = { heartbeatList: {}, uptimeList: {} };
-const DEFAULT_PREFETCH_TTL_MS = 30_000;
-const MAX_CONCURRENT_PREFETCHES = 2;
-
-let activePrefetches = 0;
-const prefetchedAt = new Map<string, number>();
-const inFlightPrefetchKeys = new Set<string>();
-
-/** 将预取结果写入 SWR 缓存；跳过或失败时返回 false。 / Populate the SWR cache; return false when skipped or failed. */
-export async function prefetchSWRKey<T>(key: string, options: PrefetchOptions = {}) {
-  const ttlMs = options.ttlMs ?? DEFAULT_PREFETCH_TTL_MS;
-  const now = Date.now();
-  const lastPrefetchedAt = prefetchedAt.get(key);
-
-  // TTL 和并发上限共同限制反复悬停带来的预取请求。 / TTL and concurrency limits bound prefetches from repeated hovering.
-  if (!options.force && lastPrefetchedAt && now - lastPrefetchedAt < ttlMs) {
-    return false;
-  }
-
-  if (inFlightPrefetchKeys.has(key) || activePrefetches >= MAX_CONCURRENT_PREFETCHES) {
-    return false;
-  }
-
-  activePrefetches += 1;
-  prefetchedAt.set(key, now);
-  inFlightPrefetchKeys.add(key);
-
-  try {
-    await mutate(key, fetcher<T>(key), {
-      populateCache: true,
-      revalidate: false,
-    });
-
-    return true;
-  } catch {
-    return false;
-  } finally {
-    activePrefetches -= 1;
-    inFlightPrefetchKeys.delete(key);
-  }
+export function prefetchSWRKey<T>(key: string, options: PrefetchOptions = {}) {
+  return warmPublic(key, () => loadFeed<T>(key), options.ttlMs ?? 30_000, options.force);
 }
 
 /**
@@ -149,6 +116,7 @@ export function useMonitorData(config?: SWRConfiguration, enabled = true) {
     mutate: revalidate,
   } = useSWR<MonitorResponse & { receivedAt: number }>(key, fetcher, {
     ...DEFAULT_SWR_CONFIG,
+    revalidateIfStale: !recentlyWarmed(key),
     refreshInterval: 0,
     revalidateOnReconnect: false,
     shouldRetryOnError: false,

@@ -35,6 +35,7 @@ import { joinEvents } from '../components/event-presentation';
 import { EventList } from '../components/EventList';
 import { TimelineArt } from '../components/illustrations';
 import { useEvents, useFleet, useOverview } from '../useConsoleData';
+import { canWarmNavigation, warmPublicPage } from '@/routes/navigation-warmup';
 import { ADMIN_PAGE_LOADERS, prefetchAdminPage } from '../page-loaders';
 import { CommandPalette } from './CommandPalette';
 import { ConsoleStatus } from './ConsoleStatus';
@@ -137,17 +138,30 @@ export function AdminShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  /** Warm other console pages after this one settles. / 当前页面稳定后预热其他控制台页面。 */
+  // Keep the first page responsive: one optional import per idle turn, never a startup burst.
   useEffect(() => {
-    const warm = () => {
-      void Promise.allSettled(Object.values(ADMIN_PAGE_LOADERS).map((load) => load()));
+    const queue = Object.values(ADMIN_PAGE_LOADERS);
+    let stopped = false;
+    let timer: number | undefined;
+    let idle: number | undefined;
+    const schedule = (ms: number) => {
+      if (stopped || !queue.length || !canWarmNavigation()) return;
+      timer = window.setTimeout(() => {
+        if (window.requestIdleCallback) idle = window.requestIdleCallback(warm);
+        else warm();
+      }, ms);
     };
-    if (window.requestIdleCallback) {
-      const handle = window.requestIdleCallback(warm, { timeout: 1800 });
-      return () => window.cancelIdleCallback(handle);
-    }
-    const handle = window.setTimeout(warm, 1200);
-    return () => window.clearTimeout(handle);
+    const warm = () => {
+      if (stopped || !canWarmNavigation()) return;
+      const next = queue.shift();
+      if (next) void next().then(() => schedule(450), () => schedule(900));
+    };
+    schedule(1200);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      if (idle !== undefined) window.cancelIdleCallback?.(idle);
+    };
   }, []);
 
   const counts = overview.data?.counts;
@@ -436,15 +450,18 @@ function PublicPageLauncher() {
   const multiple = pages.length > 1;
   const label = multiple ? primary.label : t('nav.viewStatus');
   const directLink = (
-    <a
-      href={primary.href}
+    <Link
+      to={primary.href}
+      onPointerEnter={() => warmPublicPage(primary.href)}
+      onFocus={() => warmPublicPage(primary.href)}
+      onTouchStart={() => warmPublicPage(primary.href)}
       rel="noopener noreferrer"
       aria-label={label}
       title={`${label} (${primary.href})`}
       className={clsx(TOPBAR_TILE, multiple && 'max-md:hidden')}
     >
       <ArrowUpRight size={17} aria-hidden="true" />
-    </a>
+    </Link>
   );
   if (!multiple) return directLink;
 
@@ -456,6 +473,9 @@ function PublicPageLauncher() {
           <DropdownItem
             key={page.href}
             href={page.href}
+            onHoverStart={() => warmPublicPage(page.href)}
+            onFocus={() => warmPublicPage(page.href)}
+            onPressStart={() => warmPublicPage(page.href)}
             rel="noopener noreferrer"
             startContent={<Icon size={15} className="shrink-0 text-[var(--polaris-ink-3)]" />}
             endContent={

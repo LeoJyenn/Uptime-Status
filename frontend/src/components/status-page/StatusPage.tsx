@@ -288,18 +288,20 @@ export function StatusPage({ aiOnly = false, layout }: { aiOnly?: boolean; layou
               ) : null}
             </div>
           ) : (
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={view}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0, transition: CONTENT_TRANSITION }}
-                exit={{ opacity: 0, y: -4, transition: { duration: 0.12, ease: MOTION_EASE } }}
-              >
-                {groups.map((group, index) => (
-                  <GroupSection key={group.id} filterKey={filterKey} group={group} data={monitoringData} view={view} index={index} />
-                ))}
-              </motion.div>
-            </AnimatePresence>
+            <div className="relative">
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.div
+                  key={view}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0, transition: { ...CONTENT_TRANSITION, duration: 0.18 } }}
+                  exit={{ opacity: 0, y: -4, transition: { duration: 0.08, ease: MOTION_EASE } }}
+                >
+                  {groups.map((group, index) => (
+                    <GroupSection key={group.id} filterKey={filterKey} group={group} data={monitoringData} view={view} index={index} />
+                  ))}
+                </motion.div>
+              </AnimatePresence>
+            </div>
           )}
           {!websiteSubscriptions.hidden ? (
             <PublicSubscriptions category="website" items={shownWebsites} view={view} error={Boolean(websiteSubscriptions.error)} loading={websiteSubscriptions.isLoading} retry={() => void websiteSubscriptions.mutate()} />

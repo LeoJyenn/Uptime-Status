@@ -1,36 +1,45 @@
+import { RouteLoading } from '@/routes/RouteStates';
+import { PublicStickyHeader } from './PublicStickyHeader';
+import { ThemeSwitch } from '@/components/ui/ThemeSwitch';
+import { LocaleSwitch } from '@/i18n/LocaleSwitch';
 import { usePresentationView } from '@/components/context/PresentationViewContext';
 import { iconButtonClass } from '@/components/ui/Button';
-import { prefetchSWRKey } from './useStatusPageData';
+import { useLocale } from '@/i18n/IntlProvider';
+import { canWarmNavigation as canWarm, warmConsole, warmFleet, warmPublicPage } from '@/routes/navigation-warmup';
 import { Bot, Globe, LogIn, Server } from 'lucide-react';
-import { useEffect } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router';
 import { useTranslations } from 'use-intl';
 
-function canWarm() {
-  const connection = (navigator as Navigator & {
-    connection?: { saveData?: boolean; effectiveType?: string };
-  }).connection;
-  return !document.hidden && navigator.onLine !== false && !connection?.saveData
-    && !['slow-2g', '2g', '3g'].includes(connection?.effectiveType ?? '')
-    && !new URLSearchParams(window.location.search).has('preview');
+// Keep only navigation availability, never the previous page, theme or feed.
+type Links = { agentEnabled: boolean; aiEnabled: boolean };
+const LastLinks = createContext<{ current: Links | null } | null>(null);
+
+export function PublicNavigation({ children }: { children: ReactNode }) {
+  const links = useRef<Links | null>(null);
+  return <LastLinks.Provider value={links}>{children}</LastLinks.Provider>;
 }
-function prefetchPublicView(view: 'agent' | 'ai') {
-  const url = new URL('/api/public/config', window.location.origin);
-  url.searchParams.set('view', view);
-  void prefetchSWRKey(url.href);
+
+export function PublicPending() {
+  const links = useContext(LastLinks)?.current;
+  const t = useTranslations();
+  if (!links || new URLSearchParams(window.location.search).has('preview')) return <RouteLoading />;
+  return (
+    <div className="polaris flex min-h-dvh flex-col bg-[var(--polaris-canvas)]">
+      <PublicStickyHeader>
+        <div className="mx-auto flex h-14 w-full max-w-[1120px] items-center gap-3 px-4 sm:px-6">
+          <span className="polaris-shimmer h-5 w-28 min-w-0 rounded-md" aria-hidden="true" />
+          <nav aria-label={t('navbar.mobileNav')} className="ml-auto flex items-center gap-0.5 text-[var(--polaris-ink-3)] [&_button]:h-8 [&_button]:w-8 [&_button]:min-w-8 [&_svg]:h-[17px] [&_svg]:w-[17px]">
+            <ThemeSwitch radius="md" />
+            <LocaleSwitch />
+            <PageNavButtons pending={links} />
+          </nav>
+        </div>
+      </PublicStickyHeader>
+      <RouteLoading embedded />
+    </div>
+  );
 }
-function warmFleet() {
-  void import('@/components/servers/useServerData')
-    .then(m => m.prefetchServerData('/api/public/servers')).catch(() => undefined);
-}
-function prefetchServersPage() {
-  if (!canWarm()) return;
-  prefetchPublicView('agent');
-  warmFleet();
-  // Reserve the larger server and chart bundles for navigation intent.
-  void import('@/components/servers/PublicServersPage').catch(() => undefined);
-}
-function prefetchAiPage() { if (canWarm()) prefetchPublicView('ai'); }
 
 /**
  * Header shortcuts between the three public pages: status, machines and AI
@@ -40,15 +49,21 @@ function prefetchAiPage() { if (canWarm()) prefetchPublicView('ai'); }
  * 页头三页快捷入口：状态页、机器页与 AI 页。机器/AI 入口遵循各自公开页开关，
  * 当前页高亮，任意一页都能跳到另外两页。
  */
-export function PageNavButtons() {
+export function PageNavButtons({ pending }: { pending?: Links } = {}) {
   const t = useTranslations();
+  const { locale } = useLocale();
   const presentation = usePresentationView();
   const { pathname } = useLocation();
-  const kind = presentation?.kind;
-  const agentEnabled = presentation?.agentEnabled === true;
-  const onServers = kind === 'agent' || pathname === '/servers' || pathname === '/server' || pathname.startsWith('/server/');
+  const last = useContext(LastLinks);
+  const kind = pending ? (pathname.startsWith('/server') ? 'agent' : pathname.startsWith('/ai') ? 'ai' : 'monitor') : presentation?.kind;
+  const agentEnabled = (pending ?? presentation)?.agentEnabled === true;
+  const aiEnabled = (pending ?? presentation)?.aiEnabled === true;
+  useLayoutEffect(() => {
+    if (last && !pending) last.current = { agentEnabled, aiEnabled };
+  }, [last, pending, agentEnabled, aiEnabled]);
+  const onServers = kind === 'agent';
   useEffect(() => {
-    if (!agentEnabled || onServers || !canWarm()) return;
+    if (pending || !agentEnabled || onServers || !canWarm()) return;
     let idle: number | undefined;
     let delay: number | undefined;
     const warm = () => { if (canWarm()) warmFleet(); };
@@ -65,12 +80,12 @@ export function PageNavButtons() {
       window.clearTimeout(delay);
       if (idle !== undefined) window.cancelIdleCallback?.(idle);
     };
-  }, [agentEnabled, onServers]);
+  }, [pending, agentEnabled, onServers]);
   const entries = [
-    { to: '/', label: t('navbar.statusPage'), icon: <Globe size={17} />, active: kind === 'monitor' || pathname === '/' || pathname.startsWith('/status/'), show: true },
-    { to: '/servers', label: t('navbar.servers'), icon: <Server size={17} />, active: onServers, show: presentation?.agentEnabled === true, prefetch: prefetchServersPage },
-    { to: '/ai', label: t('navbar.aiModels'), icon: <Bot size={17} />, active: kind === 'ai' || pathname === '/ai' || pathname.startsWith('/ai/'), show: presentation?.aiEnabled === true, prefetch: prefetchAiPage },
-    { to: '/admin', label: t('navbar.adminLogin'), icon: <LogIn size={17} />, active: pathname === '/login' || pathname === '/setup' || pathname.startsWith('/admin'), show: true },
+    { to: '/', label: t('navbar.statusPage'), icon: <Globe size={17} />, active: kind === 'monitor', show: true, prefetch: () => warmPublicPage('/') },
+    { to: '/servers', label: t('navbar.servers'), icon: <Server size={17} />, active: onServers, show: agentEnabled, prefetch: () => warmPublicPage('/servers') },
+    { to: '/ai', label: t('navbar.aiModels'), icon: <Bot size={17} />, active: kind === 'ai', show: aiEnabled, prefetch: () => warmPublicPage('/ai') },
+    { to: '/admin', label: t('navbar.adminLogin'), icon: <LogIn size={17} />, active: pathname === '/login' || pathname === '/setup' || pathname.startsWith('/admin'), show: true, prefetch: () => warmConsole(locale) },
   ];
   return (
     <>
@@ -81,9 +96,9 @@ export function PageNavButtons() {
           aria-label={entry.label}
           title={entry.label}
           aria-current={entry.active ? 'page' : undefined}
-          onPointerEnter={!entry.active && 'prefetch' in entry ? entry.prefetch : undefined}
-          onFocus={!entry.active && 'prefetch' in entry ? entry.prefetch : undefined}
-          onTouchStart={!entry.active && 'prefetch' in entry ? entry.prefetch : undefined}
+          onPointerEnter={entry.active ? undefined : entry.prefetch}
+          onFocus={entry.active ? undefined : entry.prefetch}
+          onTouchStart={entry.active ? undefined : entry.prefetch}
           className={iconButtonClass({
             size: 'sm',
             className: entry.active ? 'bg-[var(--polaris-active)] !text-[var(--polaris-ink)]' : undefined,

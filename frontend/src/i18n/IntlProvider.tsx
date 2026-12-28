@@ -30,16 +30,32 @@ function detectBrowserLocale(): Locale {
   return resolveLocaleFromCandidates(navigator.languages?.length ? navigator.languages : [navigator.language]);
 }
 
-async function loadMessages(locale: Locale, admin: boolean): Promise<MessageTree> {
-  const [publicMessages, adminMessages, adminFallback] = await Promise.all([
-    loadedPublic.get(locale) ?? publicCatalogs[`../locales/${locale}.json`]().then((module) => module.default),
-    admin ? adminCatalogs[`../locales/admin/${locale}.json`]().then((module) => module.default) : null,
-    admin ? adminCatalogs[`../locales/admin/${defaultLocale}.json`]().then((module) => module.default) : null,
-  ]);
-  const messages = mergeMessages(enUS, publicMessages);
-  loadedPublic.set(locale, messages);
-  return adminMessages && adminFallback ? { ...messages, admin: mergeMessages(adminFallback, adminMessages) } : messages;
+const loadedAdmin = new Map<Locale, MessageTree>();
+const pending = new Map<string, Promise<MessageTree>>();
+
+function loadMessages(locale: Locale, admin: boolean): Promise<MessageTree> {
+  const cache = admin ? loadedAdmin : loadedPublic;
+  const ready = cache.get(locale);
+  if (ready) return Promise.resolve(ready);
+  const key = `${locale}:${admin}`;
+  const current = pending.get(key);
+  if (current) return current;
+  const task = (admin
+    ? Promise.all([
+        loadMessages(locale, false),
+        adminCatalogs[`../locales/admin/${locale}.json`](),
+        adminCatalogs[`../locales/admin/${defaultLocale}.json`](),
+      ]).then(([base, messages, fallback]) => ({ ...base, admin: mergeMessages(fallback.default, messages.default) }))
+    : publicCatalogs[`../locales/${locale}.json`]().then(module => mergeMessages(enUS, module.default))
+  ).then(messages => {
+    cache.set(locale, messages);
+    return messages;
+  }).finally(() => pending.delete(key));
+  pending.set(key, task);
+  return task;
 }
+
+export const warmConsoleMessages = (locale: Locale) => loadMessages(locale, true);
 
 export function getRootErrorCopy(): { title: string; description: string; reload: string } {
   let locale = defaultLocale;
@@ -71,7 +87,8 @@ export function IntlProvider({ children }: { children: ReactNode }) {
   }, []);
   const { pathname } = useLocation();
   const admin = pathname === '/login' || pathname === '/setup' || pathname === '/admin' || pathname.startsWith('/admin/');
-  const [catalog, setCatalog] = useState({ locale: defaultLocale, admin: false, messages: enUS as MessageTree });
+  const catalog = (admin ? loadedAdmin : loadedPublic).get(locale);
+  const [, notifyLoaded] = useState(0);
   const [error, setError] = useState<unknown>(null);
   const requestId = useRef(0);
   const userIntent = useRef(false);
@@ -80,17 +97,18 @@ export function IntlProvider({ children }: { children: ReactNode }) {
   currentAdmin.current = admin;
 
   useEffect(() => {
+    if (catalog) return;
     let cancelled = false;
-    void loadMessages(locale, admin).then((messages) => {
+    void loadMessages(locale, admin).then(() => {
       if (!cancelled && currentLocale.current === locale && currentAdmin.current === admin) {
         setError(null);
-        setCatalog({ locale, admin, messages });
+        notifyLoaded(version => version + 1);
       }
     }).catch((error: unknown) => {
       if (!cancelled && currentLocale.current === locale && currentAdmin.current === admin) setError(error);
     });
     return () => { cancelled = true; };
-  }, [locale, admin]);
+  }, [locale, admin, catalog]);
 
   const changeLocale = useCallback(async (next: Locale, isDefault: boolean, signal?: AbortSignal) => {
     if (signal?.aborted || (isDefault && (currentAdmin.current || userIntent.current || readLocalPreference(STORAGE_KEY)))) return;
@@ -98,9 +116,8 @@ export function IntlProvider({ children }: { children: ReactNode }) {
     const request = ++requestId.current;
     while (request === requestId.current) {
       const admin = currentAdmin.current;
-      let messages: MessageTree;
       try {
-        messages = await loadMessages(next, admin);
+        await loadMessages(next, admin);
       } catch (error) {
         if (request !== requestId.current || signal?.aborted) return;
         throw error;
@@ -110,7 +127,6 @@ export function IntlProvider({ children }: { children: ReactNode }) {
       if (admin !== currentAdmin.current) continue;
       currentLocale.current = next;
       setError(null);
-      setCatalog({ locale: next, admin, messages });
       setLocaleState(next);
       if (!isDefault) {
         writeLocalPreference(STORAGE_KEY, next);
@@ -134,8 +150,8 @@ export function IntlProvider({ children }: { children: ReactNode }) {
 
   return (
     <LocaleContext.Provider value={value}>
-      <UseIntlProvider locale={locale} messages={catalog.messages as never} timeZone={timeZone} now={new Date()}>
-        {catalog.locale === locale && catalog.admin === admin ? children : <RouteLoading />}
+      <UseIntlProvider locale={locale} messages={(catalog ?? enUS) as never} timeZone={timeZone} now={new Date()}>
+        {catalog ? children : <RouteLoading />}
       </UseIntlProvider>
     </LocaleContext.Provider>
   );
