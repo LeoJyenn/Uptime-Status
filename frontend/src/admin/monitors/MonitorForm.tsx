@@ -75,7 +75,6 @@ import { patchMonitorAlertOptions, pickMonitorAlertOptions, type MonitorAlertOpt
 import { MonitorCheckFeedback } from './MonitorCheckFeedback';
 import { PushReportDetails } from './PushReportDetails';
 import { probeSourceReadiness } from './presentation';
-import { monitorJumpVisibility } from '../../../../shared/monitor-jump';
 import { DEFAULT_DOH_RESOLVER, parseOptions, tagKey } from './options';
 import type { CheckResult, DnsOptions, HttpOptions, Monitor, MonitorInput, MonitorType, TcpOptions } from './types';
 import { hostOfTarget, isIpAddress, validateAgentOptions, validateTarget } from './validation';
@@ -221,7 +220,6 @@ function toInput(
       name: '',
       type: 'http',
       target: '',
-      jump_visibility: 'private',
       method: 'GET',
       expected_status: '200-299',
       keyword: '',
@@ -246,7 +244,6 @@ function toInput(
     name: monitor.name,
     type: monitor.type,
     target: monitor.target,
-    jump_visibility: monitorJumpVisibility(monitor.jump_visibility),
     method: monitor.method,
     expected_status: monitor.expected_status,
     keyword: monitor.keyword ?? '',
@@ -1170,23 +1167,6 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
               isRequired
             />
           </div>
-        ) : null}
-
-        {form.type === 'http' ? (
-          <Select
-            label={t('form.jumpVisibility')}
-            description={<><span>{t('form.jumpVisibilityHint')}</span><br /><span>{t('form.jumpEligibilityHint')}</span></>}
-            variant="bordered"
-            className="sm:col-span-2"
-            selectedKeys={[monitorJumpVisibility(form.jump_visibility)]}
-            disallowEmptySelection
-            onSelectionChange={keys => {
-              if (keys !== 'all') patch('jump_visibility', monitorJumpVisibility([...keys][0]));
-            }}
-          >
-            <SelectItem key="private">{t('form.jumpPrivate')}</SelectItem>
-            <SelectItem key="public">{t('form.jumpPublic')}</SelectItem>
-          </Select>
         ) : null}
 
         {isMiddlewareType(form.type) ? (

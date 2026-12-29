@@ -33,23 +33,11 @@ import { validateMonitorAlertParent } from './alerts';
 import { multiProbeOptionsError, type MultiProbeOptions } from '../../../../../shared/monitor-consensus';
 import { monitorProbeDetail, probeDetailLive } from './consensus';
 import { loadLiveFresh } from './store';
-import { monitorJumpFields, monitorProbeOptions, storeMonitorJumpVisibility, validMonitorJumpVisibility } from './jump';
 
 // Mounted behind the management gate in api.ts.
 // 在 api.ts 的管理鉴权之后挂载。
 /** 监控的管理、即时检查及配置验证接口。 / Management, immediate check, and configuration validation endpoints for monitors. */
 export const monitorRoutes = new Hono<{ Bindings: Env }>();
-
-// Only sanitized HTTP links are returned here, never monitor configuration or credentials.
-monitorRoutes.get('/api/monitors/jump-links', async c => {
-  c.header('cache-control', 'private, no-store');
-  const db = getDB(c.env);
-  const monitors = await db.query<Pick<Monitor, 'num_id' | 'type' | 'target' | 'options_json'>>("SELECT num_id, type, target, options_json FROM monitors WHERE type='http'");
-  return c.json({ links: monitors.flatMap(m => {
-    const fields = monitorJumpFields(m, true);
-    return fields.jump_url ? [{ id: Number(m.num_id), jump_visibility: fields.jump_visibility, jump_url: fields.jump_url }] : [];
-  }) });
-});
 
 monitorRoutes.get('/api/monitors/:id', async c => {
   c.header('cache-control', 'private, no-store');
@@ -57,7 +45,7 @@ monitorRoutes.get('/api/monitors/:id', async c => {
   const monitor = await db.queryOne<Monitor>(monitorSQL[db.type].byId, [c.req.param('id')]);
   if (!monitor) return c.json({ error: 'not_found' }, 404);
   const detail = await monitorProbeDetail(c.env, monitor, Math.floor(Date.now() / 1000), false);
-  return c.json({ monitor: { ...middlewareMonitorView(monitor), ...monitorJumpFields(monitor, true) }, live: probeDetailLive((await loadLiveFresh(c.env))[monitor.id], detail.probe_nodes), ...detail });
+  return c.json({ monitor: middlewareMonitorView(monitor), live: probeDetailLive((await loadLiveFresh(c.env))[monitor.id], detail.probe_nodes), ...detail });
 });
 
 monitorRoutes.get('/api/monitors/:numId/icon', async c => {
@@ -115,12 +103,11 @@ monitorRoutes.get('/api/monitors', async (c) => {
 
   return c.json({
     monitors: monitors.map((m) => {
-      if (m.type !== 'agent') return { ...middlewareMonitorView(m), ...monitorJumpFields(m, true), tags: tags.get(m.id) ?? [] };
+      if (m.type !== 'agent') return { ...middlewareMonitorView(m), tags: tags.get(m.id) ?? [] };
       const live = liveById.get(m.agent_id ?? '');
       const staleAfterSec = agentStaleAfterSec(typeof live?.report_interval_secs === 'number' ? live.report_interval_secs : null);
       return {
         ...m,
-        ...monitorJumpFields(m, true),
         tags: tags.get(m.id) ?? [],
         online: agentIsOnline(typeof live?.reported_at === 'number' ? live.reported_at : null, now, staleAfterSec),
         staleAfterSec,
@@ -138,7 +125,6 @@ monitorRoutes.post('/api/monitors', async (c) => {
   const body = await readObjectBody<MonitorBody>(c);
   if (!body) return c.json({ error: 'invalid_request' }, 400);
   if (body.is_public !== undefined && typeof body.is_public !== 'boolean') return c.json({ error: 'visibility_invalid' }, 400);
-  if (body.jump_visibility !== undefined && !validMonitorJumpVisibility(body.jump_visibility)) return c.json({ error: 'jump_visibility_invalid' }, 400);
   const err = validate(body);
   if (err) return c.json({ error: err }, 400);
 
@@ -150,7 +136,7 @@ monitorRoutes.post('/api/monitors', async (c) => {
 
   const target = normalizeTarget(body.type!, body.target ?? '');
 
-  const options = storeMonitorJumpVisibility(normalizeOptions(body.type!, body.options_json).json ?? '{}', body.jump_visibility);
+  const options = normalizeOptions(body.type!, body.options_json).json ?? '{}';
   const parentError = await validateMonitorAlertParent(c.env, id, options);
   if (parentError) return c.json({ error: parentError }, 400);
   const sourceError = await validateProbeSource(c.env, body.type!, options, { ssl: Boolean(body.check_ssl), domain: Boolean(body.check_domain), dns: Boolean(body.check_dns) });
@@ -219,7 +205,6 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
   const body = await readObjectBody<MonitorBody>(c);
   if (!body) return c.json({ error: 'invalid_request' }, 400);
   if (body.is_public !== undefined && typeof body.is_public !== 'boolean') return c.json({ error: 'visibility_invalid' }, 400);
-  if (body.jump_visibility !== undefined && !validMonitorJumpVisibility(body.jump_visibility)) return c.json({ error: 'jump_visibility_invalid' }, 400);
 
   const storedDb = getDB(c.env);
   const stored = await storedDb.queryOne<StoredMonitor>(
@@ -237,8 +222,6 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
       if (saved !== undefined) body.options_json = JSON.stringify({ ...incoming, password: saved });
     }
   }
-  // Explicit probe configuration submissions must retain the existing capability recheck.
-  // Top-level jump_visibility edits do not submit probe configuration.
   const probeConfigurationChanged = ['options_json', 'target', 'type'].some(key => Object.hasOwn(body, key));
   const err = validateUpdate(stored, body);
   if (err) return c.json({ error: err }, 400);
@@ -255,10 +238,10 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
     ? ''
     : normalizeTarget(type, body.target ?? stored.target);
 
-  const options = storeMonitorJumpVisibility(normalizeOptions(
+  const options = normalizeOptions(
     type,
     body.options_json === undefined ? (type === 'push' && stored.type !== 'push' ? '{}' : stored.options_json) : body.options_json,
-  ).json ?? '{}', body.jump_visibility, stored.options_json);
+  ).json ?? '{}';
   const parentError = await validateMonitorAlertParent(c.env, id, options);
   if (parentError) return c.json({ error: parentError }, 400);
   let oldSource: { type?: string; agent_id?: string } | undefined;
@@ -313,7 +296,7 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
   const liveResetNeeded =
     type !== stored.type ||
     target !== stored.target ||
-    monitorProbeOptions(options) !== monitorProbeOptions(stored.options_json) ||
+    options !== stored.options_json ||
     flags.ssl !== stored.check_ssl ||
     flags.domain !== stored.check_domain ||
     flags.dns !== stored.check_dns ||
@@ -502,7 +485,6 @@ interface StoredMonitor {
 }
 
 interface MonitorBody extends Partial<Omit<Monitor, 'group_id' | 'is_public'>> {
-  jump_visibility?: 'private' | 'public';
   is_public?: boolean;
   group_id?: string | null;
   tag_ids?: string[];
@@ -716,10 +698,7 @@ function normalizeOptions(type: MonitorType, input: unknown, checkDns = false): 
     return { error: 'options_json_invalid' };
   }
 
-  const opts = { ...parsed as Record<string, unknown> };
-  if (Object.hasOwn(opts, 'jump_visibility') && !validMonitorJumpVisibility(opts.jump_visibility)) return { error: 'jump_visibility_invalid' };
-  // Presentation metadata must not participate in type-specific probe validation.
-  delete opts.jump_visibility;
+  const opts = parsed as Record<string, unknown>;
   if (isMiddlewareType(type)) {
     const error = middlewareOptionsError(type, opts);
     if (error) return { error };
@@ -779,7 +758,7 @@ function normalizeOptions(type: MonitorType, input: unknown, checkDns = false): 
     }
   }
 
-  return { json: JSON.stringify({ ...opts, ...(Object.hasOwn(parsed, 'jump_visibility') ? { jump_visibility: (parsed as Record<string, unknown>).jump_visibility } : {}) }) };
+  return { json: JSON.stringify(parsed) };
 }
 
 function hasAgentSource(input: unknown): boolean {

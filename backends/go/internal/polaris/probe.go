@@ -80,8 +80,6 @@ func (a *App) probe(ctx context.Context, m Object) CheckResult {
 	defer cancel()
 	start := time.Now()
 	o := options(m)
-	// UI-only metadata must never enter strict probe option validation.
-	delete(o, "jump_visibility")
 	result := CheckResult{Status: 1}
 	var err error
 	switch str(m, "type") {

@@ -1,4 +1,3 @@
-import { monitorJumpFields } from '../monitor/jump';
 import { queryAgentHistory } from '../agent/history';
 import { hostViews } from '../agent/host-monitor';
 import { latencySummaries } from '../agent/latency';
@@ -273,7 +272,6 @@ publicRoutes.get('/api/public/monitors/:numId', async (c) => {
     name: row.name,
     type: row.type,
     target: publicTarget(row.target, row.type),
-    ...monitorJumpFields(row),
     group_id: row.group_id,
     active: row.active,
     st: sourceAvailable ? live[row.id]?.st ?? 0 : multiProbeOptions(row) ? 4 : null,

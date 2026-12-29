@@ -188,11 +188,6 @@
     "clearSelection": "クリア"
   },
   "form": {
-    "jumpVisibility": "リンクボタンの公開範囲",
-    "jumpPrivate": "非公開 · 管理者のみ",
-    "jumpPublic": "公開 · すべての人",
-    "jumpVisibilityHint": "リンクボタンのみを制御します。監視項目、アイコン、対象URLは非表示になりません。",
-    "jumpEligibilityHint": "既存の HTTP(S) 監視URLを使用します。クエリ、フラグメント、認証情報を含むURLにはリンクボタンを表示しません。",
     "create": "モニターを追加",
     "edit": "モニターを編集",
     "name": "名前",

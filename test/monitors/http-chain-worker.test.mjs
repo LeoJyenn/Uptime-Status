@@ -109,15 +109,6 @@ try {
     if (row.status === 0) assert.equal(result.steps.at(-1).ok, false);
     for (const secret of row.secrets ?? []) assert.ok(!JSON.stringify(result).includes(secret), `${row.name}: leaked secret`);
   }
-  // UI metadata is stored on every monitor but must not reach strict chain validation.
-  const successful = fixtures.execution.find(row => row.status === 1);
-  assert.ok(successful, 'success fixture exists');
-  for (const jump_visibility of ['private', 'public']) {
-    await request('/__plan', 'POST', successful);
-    const probe = await request('/api/monitors/check', 'POST', { ...payload(successful.options), jump_visibility, timeout_ms: successful.timeoutMs ?? 10000 });
-    assert.equal(probe.status, successful.status, `presentation metadata ${jump_visibility}`);
-    assert.equal((await request('/__hits')).hits, successful.responses.length);
-  }
   await request('/__plan', 'POST', { dnsPrivate: true });
   let result = await request('/api/monitors/check', 'POST', payload(base));
   assert.equal(result.message, 'step 1: destination blocked');

@@ -429,9 +429,6 @@ func (a *App) publicMonitorRow(ctx context.Context, m Object) (Object, []reading
 	}
 	days := a.history(ctx, str(m, "id"), points)
 	row := Object{"id": m["id"], "num_id": m["num_id"], "name": m["name"], "type": m["type"], "target": publicTarget(str(m, "target")), "active": m["active"], "st": 4, "msg": "", "v": nil, "group_id": m["group_id"], "group": nil, "is_ungrouped": true, "tags": a.tags(ctx, "tag", stringsOf(m["tag_ids"])), "days": days, "uptime": overall(days)}
-	for key, value := range monitorJumpFields(m, false) {
-		row[key] = value
-	}
 	if group, _ := a.store.get(ctx, "group", str(m, "group_id")); group != nil {
 		row["group"] = group["name"]
 		row["is_ungrouped"] = false
@@ -609,9 +606,6 @@ func (a *App) publicMonitors(w http.ResponseWriter, r *http.Request) error {
 		}
 		id := fmt.Sprint(m["num_id"])
 		entry := Object{"id": m["num_id"], "name": m["name"], "sendUrl": 0, "type": m["type"], "url": row["target"], "expiryBadges": row["expiryBadges"], "tags": row["tags"]}
-		for key, value := range monitorJumpFields(m, false) {
-			entry[key] = value
-		}
 		if row["dns"] != nil {
 			entry["dns"] = row["dns"]
 		}

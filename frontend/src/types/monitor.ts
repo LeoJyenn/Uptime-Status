@@ -49,10 +49,6 @@ export interface Monitor {
   name: string;
   sendUrl: number; // 0: no, 1: yes / 0 否，1 是
   type: import('../../../shared/backend-capabilities').MonitorType;
-  /** Explicit button-only visibility; absent legacy settings are private. */
-  jump_visibility?: 'private' | 'public';
-  /** Safe backend-projected URL, never derived from the redacted display URL. */
-  jump_url?: string | null;
   url?: string;
   /** One badge per enabled expiry add-on with a completed reading. / 每个已启用且完成读取的到期附加项对应一个标记。 */
   expiryBadges?: ExpiryBadge[];

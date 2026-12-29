@@ -9,7 +9,6 @@ import { usePresentationView } from '@/components/context/PresentationViewContex
 import { CustomLayoutBlock } from '@/components/layout/CustomLayoutBlocks';
 import { LayoutBlockWrapper } from '@/components/layout/LayoutBlockWrapper';
 import { AvailabilityRail } from '@/components/monitor/AvailabilityRail';
-import { MonitorJumpLink } from '@/components/monitor/MonitorJumpLink';
 import { MonitorGlyph } from '@/components/monitor/MonitorGlyph';
 import { MultiNodeProbeCard } from '@/components/monitor/MultiNodeProbeCard';
 import { usePreviewInteraction } from '@/config/preview-draft';
@@ -290,10 +289,7 @@ function ProbeDetail({ monitor, heartbeats, uptime24h }: { monitor: Monitor; hea
             <div className="flex min-w-0 items-center gap-4">
               <MonitorGlyph type={monitor.type} target={monitor.url ?? ''} monitorId={monitor.id} size="lg" />
               <div className="min-w-0">
-                <div className="flex min-w-0 items-center gap-2">
-                  <h1 className="truncate text-[24px] leading-tight font-semibold tracking-[-0.025em] sm:text-[28px]">{monitor.name}</h1>
-                  <MonitorJumpLink monitor={monitor} />
-                </div>
+                <h1 className="truncate text-[24px] leading-tight font-semibold tracking-[-0.025em] sm:text-[28px]">{monitor.name}</h1>
                 <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--polaris-ink-3)]">
                   <span className={clsx('flex items-center gap-1.5', status === 'down' && 'text-danger')}>
                     <span className={clsx('h-2 w-2 rounded-full', STATUS_DOT[status], status === 'down' && 'polaris-halo')} />

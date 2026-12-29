@@ -1,4 +1,3 @@
-import { MonitorJumpProvider } from '@/components/monitor/MonitorJumpLink';
 import { PublicPending } from '@/components/status-page/PageNavButtons';
 import { ApiError } from '@/api/errors';
 import { PageConfigProvider } from '@/components/context/PageConfigContext';
@@ -73,14 +72,12 @@ export function PublicStatusLayout() {
   return (
     <PageConfigProvider initialConfig={config} configKey={key}>
       <PresentationViewContext.Provider value={data.presentation}>
-        <MonitorJumpProvider enabled={data.presentation.kind !== 'ai'}>
-          <StatusPageShell>
-            {data.presentation.kind !== 'ai' ? <MonitorDataPreload pageId={config.pageId} /> : null}
-            <Suspense fallback={<RouteLoading embedded />}>
-              <Outlet />
-            </Suspense>
-          </StatusPageShell>
-        </MonitorJumpProvider>
+        <StatusPageShell>
+          {data.presentation.kind !== 'ai' ? <MonitorDataPreload pageId={config.pageId} /> : null}
+          <Suspense fallback={<RouteLoading embedded />}>
+            <Outlet />
+          </Suspense>
+        </StatusPageShell>
       </PresentationViewContext.Provider>
     </PageConfigProvider>
   );

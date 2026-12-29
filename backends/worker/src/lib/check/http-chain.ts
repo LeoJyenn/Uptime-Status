@@ -60,9 +60,7 @@ async function readChainBody(response: Response, signal: AbortSignal): Promise<s
 }
 
 export async function checkHttpChain(monitor: Monitor, budget = new ExternalRequestBudget()): Promise<CheckResult> {
-  const options = parseOptions<HttpChainOptions & { jump_visibility?: unknown }>(monitor.options_json);
-  // Presentation permissions are not part of the strict HTTP-chain schema.
-  delete options.jump_visibility;
+  const options = parseOptions<HttpChainOptions>(monitor.options_json);
   const steps: HttpChainStepResult[] = [];
   const result: CheckResult = { status: UP, latencyMs: 0, statusCode: 0, message: '', steps };
   if (httpChainOptionsError(options as unknown as Record<string, unknown>, 'worker')) return { ...result, status: DOWN, message: 'invalid HTTP chain configuration' };

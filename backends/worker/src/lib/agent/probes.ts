@@ -1,4 +1,3 @@
-import { monitorProbeOptions } from '../monitor/jump';
 import { parseProbeResultDetails, type ProbeResultDetails } from '../../../../../shared/probe-results';
 import { pollLatencyJobs, submitLatencyResult } from './latency';
 import { findAgentByToken } from './registry';
@@ -313,10 +312,10 @@ export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number, li
       db.type === 'postgres'
       ? `UPDATE agent_probe_jobs SET state = 'leased', lease_token = $1, lease_until = $2, attempts = attempts + 1, requested_addons_json=$6
            WHERE run_id = $3 AND attempts < $4 AND (state = 'pending' OR (state = 'leased' AND lease_until <= $5))
-             AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1 AND m.type=agent_probe_jobs.probe_type AND m.target=agent_probe_jobs.target AND m.method=agent_probe_jobs.method AND ${probeOptionsGuard(db.type)} AND m.expected_status=agent_probe_jobs.expected_status AND m.timeout_ms=agent_probe_jobs.timeout_ms AND m.interval_sec=agent_probe_jobs.interval_sec AND m.check_ssl=agent_probe_jobs.check_ssl AND m.check_domain=agent_probe_jobs.check_domain AND m.check_dns=agent_probe_jobs.check_dns AND m.warn_days=agent_probe_jobs.warn_days AND COALESCE(m.keyword,'')=COALESCE(agent_probe_jobs.keyword,''))`
+             AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1 AND m.type=agent_probe_jobs.probe_type AND m.target=agent_probe_jobs.target AND m.method=agent_probe_jobs.method AND m.options_json=agent_probe_jobs.options_json AND m.expected_status=agent_probe_jobs.expected_status AND m.timeout_ms=agent_probe_jobs.timeout_ms AND m.interval_sec=agent_probe_jobs.interval_sec AND m.check_ssl=agent_probe_jobs.check_ssl AND m.check_domain=agent_probe_jobs.check_domain AND m.check_dns=agent_probe_jobs.check_dns AND m.warn_days=agent_probe_jobs.warn_days AND COALESCE(m.keyword,'')=COALESCE(agent_probe_jobs.keyword,''))`
         : `UPDATE agent_probe_jobs SET state = 'leased', lease_token = ?, lease_until = ?, attempts = attempts + 1, requested_addons_json=?
            WHERE run_id = ? AND attempts < ? AND (state = 'pending' OR (state = 'leased' AND lease_until <= ?))
-             AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1 AND m.type=agent_probe_jobs.probe_type AND m.target=agent_probe_jobs.target AND m.method=agent_probe_jobs.method AND ${probeOptionsGuard(db.type)} AND m.expected_status=agent_probe_jobs.expected_status AND m.timeout_ms=agent_probe_jobs.timeout_ms AND m.interval_sec=agent_probe_jobs.interval_sec AND m.check_ssl=agent_probe_jobs.check_ssl AND m.check_domain=agent_probe_jobs.check_domain AND m.check_dns=agent_probe_jobs.check_dns AND m.warn_days=agent_probe_jobs.warn_days AND COALESCE(m.keyword,'')=COALESCE(agent_probe_jobs.keyword,''))`,
+             AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1 AND m.type=agent_probe_jobs.probe_type AND m.target=agent_probe_jobs.target AND m.method=agent_probe_jobs.method AND m.options_json=agent_probe_jobs.options_json AND m.expected_status=agent_probe_jobs.expected_status AND m.timeout_ms=agent_probe_jobs.timeout_ms AND m.interval_sec=agent_probe_jobs.interval_sec AND m.check_ssl=agent_probe_jobs.check_ssl AND m.check_domain=agent_probe_jobs.check_domain AND m.check_dns=agent_probe_jobs.check_dns AND m.warn_days=agent_probe_jobs.warn_days AND COALESCE(m.keyword,'')=COALESCE(agent_probe_jobs.keyword,''))`,
       db.type === 'postgres' ? [leaseToken, leaseUntil, runId, MAX_ATTEMPTS, now, JSON.stringify(addons)] : [leaseToken, leaseUntil, JSON.stringify(addons), runId, MAX_ATTEMPTS, now],
     );
     if (!claim.rowsAffected) continue;
@@ -329,7 +328,6 @@ export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number, li
     delete options.check_source;
     delete options.check_sources;
     delete options.check_consensus;
-    delete options.jump_visibility;
     jobs.push({
       addons,
       run_id: runId,
@@ -388,10 +386,10 @@ export async function submitAgentProbeResult(
     db.type === 'postgres'
       ? `UPDATE agent_probe_jobs SET state='completed', observed_at=$1, status=$2, status_code=$3, latency_ms=$4, message=$5, completed_at=$6, addons_json=$10
          WHERE run_id=$7 AND agent_id=$8 AND state='leased' AND lease_token=$9 AND lease_until >= $6
-           AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1 AND m.type=agent_probe_jobs.probe_type AND m.target=agent_probe_jobs.target AND m.method=agent_probe_jobs.method AND ${probeOptionsGuard(db.type)} AND m.expected_status=agent_probe_jobs.expected_status AND m.timeout_ms=agent_probe_jobs.timeout_ms AND m.interval_sec=agent_probe_jobs.interval_sec AND m.check_ssl=agent_probe_jobs.check_ssl AND m.check_domain=agent_probe_jobs.check_domain AND m.check_dns=agent_probe_jobs.check_dns AND m.warn_days=agent_probe_jobs.warn_days AND COALESCE(m.keyword,'')=COALESCE(agent_probe_jobs.keyword,''))`
+           AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1 AND m.type=agent_probe_jobs.probe_type AND m.target=agent_probe_jobs.target AND m.method=agent_probe_jobs.method AND m.options_json=agent_probe_jobs.options_json AND m.expected_status=agent_probe_jobs.expected_status AND m.timeout_ms=agent_probe_jobs.timeout_ms AND m.interval_sec=agent_probe_jobs.interval_sec AND m.check_ssl=agent_probe_jobs.check_ssl AND m.check_domain=agent_probe_jobs.check_domain AND m.check_dns=agent_probe_jobs.check_dns AND m.warn_days=agent_probe_jobs.warn_days AND COALESCE(m.keyword,'')=COALESCE(agent_probe_jobs.keyword,''))`
       : `UPDATE agent_probe_jobs SET state='completed', observed_at=?, status=?, status_code=?, latency_ms=?, message=?, completed_at=?, addons_json=?
          WHERE run_id=? AND agent_id=? AND state='leased' AND lease_token=? AND lease_until >= ?
-           AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1 AND m.type=agent_probe_jobs.probe_type AND m.target=agent_probe_jobs.target AND m.method=agent_probe_jobs.method AND ${probeOptionsGuard(db.type)} AND m.expected_status=agent_probe_jobs.expected_status AND m.timeout_ms=agent_probe_jobs.timeout_ms AND m.interval_sec=agent_probe_jobs.interval_sec AND m.check_ssl=agent_probe_jobs.check_ssl AND m.check_domain=agent_probe_jobs.check_domain AND m.check_dns=agent_probe_jobs.check_dns AND m.warn_days=agent_probe_jobs.warn_days AND COALESCE(m.keyword,'')=COALESCE(agent_probe_jobs.keyword,''))`,
+           AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1 AND m.type=agent_probe_jobs.probe_type AND m.target=agent_probe_jobs.target AND m.method=agent_probe_jobs.method AND m.options_json=agent_probe_jobs.options_json AND m.expected_status=agent_probe_jobs.expected_status AND m.timeout_ms=agent_probe_jobs.timeout_ms AND m.interval_sec=agent_probe_jobs.interval_sec AND m.check_ssl=agent_probe_jobs.check_ssl AND m.check_domain=agent_probe_jobs.check_domain AND m.check_dns=agent_probe_jobs.check_dns AND m.warn_days=agent_probe_jobs.warn_days AND COALESCE(m.keyword,'')=COALESCE(agent_probe_jobs.keyword,''))`,
     db.type === 'postgres'
       ? [observedAt, input.status, input.status_code, input.latency_ms, input.message, now, input.run_id, agent.id, input.lease_token, JSON.stringify({ ...addons, primary })]
       : [observedAt, input.status, input.status_code, input.latency_ms, input.message, now, JSON.stringify({ ...addons, primary }), input.run_id, agent.id, input.lease_token, now],
@@ -497,7 +495,7 @@ export async function agentProbeSourceAvailable(env: Env, source: ProbeSource, t
 }
 
 export async function sourceVersion(monitor: Monitor, source: ProbeSource): Promise<string> {
-  const input = [monitor.type, monitor.target, monitor.method, monitor.expected_status, monitor.keyword ?? '', monitor.timeout_ms, monitor.interval_sec, monitorProbeOptions(monitor.options_json), monitor.check_ssl, monitor.check_domain, monitor.check_dns, monitor.warn_days, source.type, source.type === 'agent' ? source.agent_id : 'worker'].join('\u001f');
+  const input = [monitor.type, monitor.target, monitor.method, monitor.expected_status, monitor.keyword ?? '', monitor.timeout_ms, monitor.interval_sec, monitor.options_json, monitor.check_ssl, monitor.check_domain, monitor.check_dns, monitor.warn_days, source.type, source.type === 'agent' ? source.agent_id : 'worker'].join('\u001f');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
   return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, '0')).join('');
 }
@@ -515,11 +513,4 @@ function toFiniteNumber(value: unknown): number | null {
 function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return [...bytes].map((part) => part.toString(16).padStart(2, '0')).join('');
-}
-
-/** Keep the lease CAS atomic while ignoring only presentation permission metadata. */
-export function probeOptionsGuard(type: 'd1' | 'postgres'): string {
-  return type === 'postgres'
-    ? "(m.options_json::jsonb - 'jump_visibility')=(agent_probe_jobs.options_json::jsonb - 'jump_visibility')"
-    : "json_remove(m.options_json,'$.jump_visibility')=json_remove(agent_probe_jobs.options_json,'$.jump_visibility')";
 }

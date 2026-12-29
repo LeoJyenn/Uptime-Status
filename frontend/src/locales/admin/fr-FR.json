@@ -188,11 +188,6 @@
     "clearSelection": "Effacer"
   },
   "form": {
-    "jumpVisibility": "Visibilité du bouton de lien",
-    "jumpPrivate": "Privé · administrateurs uniquement",
-    "jumpPublic": "Public · tout le monde",
-    "jumpVisibilityHint": "Contrôle uniquement le bouton de lien. Ne masque ni le moniteur, ni son icône, ni sa cible.",
-    "jumpEligibilityHint": "Utilise l’URL HTTP(S) existante du moniteur. Aucun bouton pour les cibles contenant des paramètres, un fragment ou des identifiants.",
     "create": "Ajouter un moniteur",
     "edit": "Modifier le moniteur",
     "name": "Nom",

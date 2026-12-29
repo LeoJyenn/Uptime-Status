@@ -25,7 +25,7 @@ function assigned(monitor: Monitor, agentId: string, capabilities: string[]): bo
 }
 
 async function monitorTarget(monitor: Monitor, agentId: string): Promise<DirectMonitorProbeTarget> {
-  const { check_source, check_sources, check_consensus, jump_visibility, ...options } = parseOptions<Record<string, unknown>>(monitor.options_json);
+  const { check_source, check_sources, check_consensus, ...options } = parseOptions<Record<string, unknown>>(monitor.options_json);
   return { monitor_id: monitor.id, source_version: await sourceVersion(monitor, { type: 'agent', agent_id: agentId }),
     type: monitor.type as DirectMonitorProbeTarget['type'], target: monitor.target, method: monitor.method, options,
     expected_status: monitor.expected_status, keyword: monitor.keyword, interval_sec: monitor.interval_sec, timeout_ms: monitor.timeout_ms,
@@ -93,9 +93,7 @@ export async function submitDirectMonitorProbeResults(env: Env, agent: Agent, in
   } else {
     const { current, live, monitors, writes } = await prepare(db);
     const fields = ['active', 'type', 'target', 'method', 'expected_status', 'keyword', 'interval_sec', 'timeout_ms', 'warn_days', 'check_ssl', 'check_domain', 'check_dns', 'options_json'];
-    const mismatch = fields.map(field => field === 'options_json'
-      ? "json_remove(m.options_json,'$.jump_visibility') IS NOT json_remove(json_extract(snapshot.value,'$.options_json'),'$.jump_visibility')"
-      : `m.${field} IS NOT json_extract(snapshot.value, '$.${field}')`).join(' OR ');
+    const mismatch = fields.map(field => `m.${field} IS NOT json_extract(snapshot.value, '$.${field}')`).join(' OR ');
     // A separate NOT NULL guard must run even when every sample is a duplicate.
     // 独立的 NOT NULL 守卫保证重复样本也不能绕过快照校验。
     const guard = {

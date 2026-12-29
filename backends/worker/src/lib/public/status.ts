@@ -1,4 +1,3 @@
-import { monitorJumpFields } from '../monitor/jump';
 import type { Env } from '../../types';
 import { getDB } from '../db/factory';
 import { loadGroups } from '../group/groups';
@@ -44,7 +43,6 @@ export async function buildPublicStatusPayload(env: Env, request: Request) {
         name: m.name,
         type: m.type,
         target: publicTarget(m.target, m.type),
-        ...monitorJumpFields(m),
         st: unavailable ? null : live[m.id]?.st ?? 0,
         msg: unavailable ? 'source unavailable' : publicMessage(m.type, live[m.id]?.st, live[m.id]?.msg ?? ''),
         v: unavailable || m.type === 'push' ? null : live[m.id]?.v ?? 0,

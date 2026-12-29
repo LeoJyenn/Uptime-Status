@@ -1,7 +1,6 @@
 import { usePageConfig } from '@/components/context/PageConfigContext';
 import { usePresentationView } from '@/components/context/PresentationViewContext';
 import { getMonitorDetailPath } from '@/components/monitor/card-presentation';
-import { MonitorJumpLink } from '@/components/monitor/MonitorJumpLink';
 import { MonitorGlyph } from '@/components/monitor/MonitorGlyph';
 import { SparkLine } from '@/components/ui/MetricFigures';
 import { useTimeAgo } from '@/hooks/useTimeAgo';
@@ -211,19 +210,15 @@ export function MonitorRow({ monitor, heartbeats, uptime24h }: ItemProps) {
 
   return (
     <li>
-      <div
+      <Link
+        to={getMonitorDetailPath(monitor.id, pageId, search)}
         style={flash ? ({ '--polaris-flash': FLASH[flash] } as CSSProperties) : undefined}
         className={clsx(
-          'group relative isolate grid grid-cols-1 gap-3 px-4 transition-colors hover:bg-[var(--polaris-hover)] active:bg-[var(--polaris-active)] sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,300px)_4.75rem_1rem] md:items-center md:gap-6',
+          'group grid grid-cols-1 gap-3 px-4 transition-colors hover:bg-[var(--polaris-hover)] active:bg-[var(--polaris-active)] sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,300px)_4.75rem_1rem] md:items-center md:gap-6',
           presentation?.density === 'compact' ? 'py-2' : presentation?.density === 'comfortable' ? 'py-5' : 'py-3.5',
           flash && 'polaris-flash',
         )}
       >
-        <Link
-          to={getMonitorDetailPath(monitor.id, pageId, search)}
-          aria-label={monitor.name}
-          className="absolute inset-0 z-10 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        />
         <div className="flex min-w-0 items-center gap-3">
           <span className="transition-[scale] duration-200 group-hover:scale-105">
             <MonitorGlyph type={monitor.type} target={monitor.url ?? ''} monitorId={monitor.id} badge={badgeFor(status)} />
@@ -231,7 +226,6 @@ export function MonitorRow({ monitor, heartbeats, uptime24h }: ItemProps) {
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
               <h3 className="truncate text-[14px] font-medium text-[var(--polaris-ink)]">{monitor.name}</h3>
-              <MonitorJumpLink monitor={monitor} />
               <span className="hidden min-w-0 items-center gap-1 sm:flex">
                 <Tags monitor={monitor} max={2} />
               </span>
@@ -253,7 +247,7 @@ export function MonitorRow({ monitor, heartbeats, uptime24h }: ItemProps) {
           aria-hidden="true"
           className="hidden text-[var(--polaris-ink-4)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--polaris-ink-2)] md:block"
         />
-      </div>
+      </Link>
     </li>
   );
 }
@@ -274,28 +268,21 @@ export function MonitorTile({ monitor, heartbeats, uptime24h }: ItemProps) {
 
   return (
     <li className="min-w-0">
-      <div
+      <Link
+        to={getMonitorDetailPath(monitor.id, pageId, search)}
         style={flash ? ({ '--polaris-flash': FLASH[flash] } as CSSProperties) : undefined}
         className={clsx(
-          'polaris-card polaris-card-press group relative isolate flex h-full flex-col gap-4 transition-[translate,box-shadow,border-color] duration-200 hover:-translate-y-0.5',
+          'polaris-card polaris-card-press group flex h-full flex-col gap-4 transition-[translate,box-shadow,border-color] duration-200 hover:-translate-y-0.5',
           presentation?.density === 'compact' ? 'p-3' : presentation?.density === 'comfortable' ? 'p-6' : 'p-4',
           flash && 'polaris-flash',
         )}
       >
-        <Link
-          to={getMonitorDetailPath(monitor.id, pageId, search)}
-          aria-label={monitor.name}
-          className="absolute inset-0 z-10 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        />
         <div className="flex items-start gap-3">
           <span className="transition-[scale] duration-200 group-hover:scale-105">
             <MonitorGlyph type={monitor.type} target={monitor.url ?? ''} monitorId={monitor.id} badge={badgeFor(status)} />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <h3 className="truncate text-[14px] font-medium text-[var(--polaris-ink)]">{monitor.name}</h3>
-              <MonitorJumpLink monitor={monitor} />
-            </div>
+            <h3 className="truncate text-[14px] font-medium text-[var(--polaris-ink)]">{monitor.name}</h3>
             <MetaLine monitor={monitor} heartbeats={heartbeats} status={status} />
           </div>
           {presentation?.showAvailability !== false && <div className="shrink-0 text-right">
@@ -317,7 +304,7 @@ export function MonitorTile({ monitor, heartbeats, uptime24h }: ItemProps) {
             <Tags monitor={monitor} max={4} />
           </div>
         ) : null}
-      </div>
+      </Link>
     </li>
   );
 }

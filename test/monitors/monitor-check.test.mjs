@@ -683,7 +683,7 @@ for (const type of ['http', 'push']) {
   }
   await req(`/api/monitors/${id}`, { method: 'PUT', headers: authed, body: JSON.stringify({ name: 'keep alert options' }) });
   const listed = await req('/api/monitors', { headers: authed });
-  assert.deepEqual(JSON.parse(listed.json.monitors.find(row => row.id === id).options_json), { alert_repeat_interval_sec: 604800, jump_visibility: 'private' });
+  assert.deepEqual(JSON.parse(listed.json.monitors.find(row => row.id === id).options_json), { alert_repeat_interval_sec: 604800 });
   await req(`/api/monitors/${id}`, { method: 'PUT', headers: authed, body: JSON.stringify({ options_json: {} }) });
   const reset = await db.prepare('SELECT options_json FROM monitors WHERE id=?').bind(id).first();
   assert.equal(JSON.parse(reset.options_json).alert_repeat_interval_sec, undefined);
@@ -871,7 +871,7 @@ console.log('\nparent dependencies: CRUD validation, suppression, release and de
   assert.equal((await liveEntry(child)).alert_pending, true);
   assert.equal((await call('DELETE', `/api/monitors/${parent}`)).status, 200);
   const saved = await db.prepare('SELECT options_json FROM monitors WHERE id=?').bind(child).first();
-  assert.deepEqual(JSON.parse(saved.options_json), { alert_fail_threshold: 1, alert_repeat_interval_sec: 60, jump_visibility: 'private' });
+  assert.deepEqual(JSON.parse(saved.options_json), { alert_fail_threshold: 1, alert_repeat_interval_sec: 60 });
   const savedGrandchild = await db.prepare('SELECT options_json FROM monitors WHERE id=?').bind(grandchild).first();
   assert.equal(JSON.parse(savedGrandchild.options_json).alert_parent_monitor_id, child);
   assert.equal((await call('POST', `/api/monitors/${child}/check`)).json.notified, true);
