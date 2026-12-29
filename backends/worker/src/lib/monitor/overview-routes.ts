@@ -1,3 +1,4 @@
+import { monitorJumpFields } from './jump';
 import { isActiveProbeType } from '../../../../../shared/probe-capabilities';
 import { middlewareMonitorView } from '../../../../../shared/middleware';
 /** 控制台总览与事件列表接口。 / Console overview and event list endpoints. */
@@ -76,6 +77,7 @@ overviewRoutes.get('/api/overview', async (c) => {
 
     return {
       ...middlewareMonitorView(m),
+      ...monitorJumpFields(m, true),
       st,
       msg: entry?.msg ?? '',
       v: entry?.v ?? 0,

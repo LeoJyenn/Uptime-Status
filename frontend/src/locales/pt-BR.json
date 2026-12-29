@@ -62,6 +62,7 @@
     "clipboard": "Não foi possível copiar automaticamente. Selecione o texto e copie manualmente."
   },
   "node": {
+    "openTarget": "Abrir o site de {name}",
     "search": "Buscar monitores...",
     "clearSearch": "Limpar busca",
     "filterResults": "{count, plural, one {# monitor correspondente} other {# monitores correspondentes}}",

@@ -186,10 +186,13 @@ func middlewareFieldsError(m Object) string {
 }
 
 func middlewareMonitorView(m Object) Object {
-	if !isMiddleware(str(m, "type")) {
-		return m
-	}
 	view := clone(m)
+	for key, value := range monitorJumpFields(m, true) {
+		view[key] = value
+	}
+	if !isMiddleware(str(m, "type")) {
+		return view
+	}
 	o := options(m)
 	view["hasPassword"] = str(o, "password") != ""
 	delete(o, "password")

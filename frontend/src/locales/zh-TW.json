@@ -62,6 +62,7 @@
     "clipboard": "無法自動複製，請選取文字後手動複製。"
   },
   "node": {
+    "openTarget": "造訪 {name} 網站",
     "search": "搜尋節點...",
     "clearSearch": "清除搜尋",
     "filterResults": "{count, plural, other {找到 # 個符合的監控}}",

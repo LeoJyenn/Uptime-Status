@@ -62,6 +62,7 @@
     "clipboard": "자동으로 복사하지 못했습니다. 텍스트를 선택해 직접 복사하세요."
   },
   "node": {
+    "openTarget": "{name} 웹사이트 열기",
     "search": "노드 검색...",
     "clearSearch": "검색 지우기",
     "filterResults": "{count, plural, other {일치하는 모니터 #개}}",

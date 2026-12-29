@@ -52,6 +52,13 @@ func normalizeMonitorTarget(kind, target string) (string, error) {
 // 合并更新后按固定顺序校验；失败码和已有来源的保留条件随该顺序生效。
 // Validate merged updates in order, preserving error precedence and existing-source rules.
 func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, error) {
+	jumpVisibility := monitorJumpVisibility(options(stored)["jump_visibility"])
+	if value, supplied := input["jump_visibility"]; supplied {
+		if value != "public" && value != "private" {
+			return nil, failure("jump_visibility_invalid", 400)
+		}
+		jumpVisibility = monitorJumpVisibility(value)
+	}
 	if stored != nil {
 		if _, err := decodeMonitorOptions(stored); err != nil {
 			return nil, err
@@ -129,6 +136,13 @@ func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, err
 		}
 		return nil, failure("options_json_invalid", 400)
 	}
+	if _, supplied := input["options_json"]; supplied {
+		if value, present := o["jump_visibility"]; present && value != "public" && value != "private" {
+			return nil, failure("jump_visibility_invalid", 400)
+		}
+	}
+	// Keep presentation-only metadata outside probe-specific validation.
+	delete(o, "jump_visibility")
 	if isMiddleware(str(stored, "type")) && !isMiddleware(kind) {
 		delete(o, "password")
 	}
@@ -296,6 +310,7 @@ func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, err
 	if err := validateMonitorTaxonomy(t, m, input); err != nil {
 		return nil, err
 	}
+	o["jump_visibility"] = jumpVisibility
 	m["options_json"] = encode(o)
 	if boolean(m["active"]) {
 		m["active"] = 1
@@ -541,6 +556,7 @@ func validateMonitorTaxonomy(t *transaction, m, input Object) error {
 }
 
 func (a *App) monitorRoutes() {
+	a.route("GET /api/monitors/jump-links", false, a.monitorJumpLinks)
 	a.route("GET /api/monitors/{id}", false, a.adminMonitorDetail)
 	a.route("GET /api/monitors/{numId}/icon", false, func(w http.ResponseWriter, r *http.Request) error {
 		return a.monitorIcon(w, r, true)

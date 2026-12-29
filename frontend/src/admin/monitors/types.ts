@@ -69,6 +69,8 @@ export interface Monitor {
   name: string;
   type: MonitorType;
   target: string;
+  jump_visibility?: 'private' | 'public';
+  jump_url?: string | null;
   method: string;
   expected_status: string;
   keyword: string | null;
@@ -137,6 +139,8 @@ export interface MonitorInput {
   name: string;
   type: MonitorType;
   target: string;
+  /** Button-only preference; sent separately from options_json. */
+  jump_visibility?: 'private' | 'public';
   method?: string;
   expected_status?: string;
   keyword?: string | null;

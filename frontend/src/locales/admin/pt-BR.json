@@ -188,6 +188,11 @@
     "clearSelection": "Limpar"
   },
   "form": {
+    "jumpVisibility": "Visibilidade do botão de acesso",
+    "jumpPrivate": "Privado · somente administradores",
+    "jumpPublic": "Público · todos",
+    "jumpVisibilityHint": "Controla apenas o botão de acesso. Não oculta o monitor, o ícone ou o destino.",
+    "jumpEligibilityHint": "Usa a URL HTTP(S) existente do monitor. Destinos com parâmetros de consulta, fragmentos ou credenciais não exibem o botão.",
     "create": "Adicionar monitor",
     "edit": "Editar monitor",
     "name": "Nome",

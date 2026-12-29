@@ -188,6 +188,11 @@
     "clearSelection": "지우기"
   },
   "form": {
+    "jumpVisibility": "이동 버튼 공개 범위",
+    "jumpPrivate": "비공개 · 관리자만",
+    "jumpPublic": "공개 · 모든 사용자",
+    "jumpVisibilityHint": "이동 버튼만 제어합니다. 모니터, 아이콘 또는 대상 주소는 숨기지 않습니다.",
+    "jumpEligibilityHint": "기존 HTTP(S) 모니터 URL을 사용합니다. 쿼리 매개변수, 프래그먼트 또는 인증 정보가 포함된 대상에는 이동 버튼이 표시되지 않습니다.",
     "create": "모니터 추가",
     "edit": "모니터 편집",
     "name": "이름",

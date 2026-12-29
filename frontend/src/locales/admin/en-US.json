@@ -188,6 +188,11 @@
     "clearSelection": "Clear"
   },
   "form": {
+    "jumpVisibility": "Jump button visibility",
+    "jumpPrivate": "Private · administrators only",
+    "jumpPublic": "Public · everyone",
+    "jumpVisibilityHint": "Only controls the jump button. Does not hide the monitor, icon or target.",
+    "jumpEligibilityHint": "Uses the existing HTTP(S) monitor URL. Targets with query parameters, fragments or credentials have no jump button.",
     "create": "Add monitor",
     "edit": "Edit monitor",
     "name": "Name",

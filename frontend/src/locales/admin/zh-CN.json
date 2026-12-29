@@ -188,6 +188,11 @@
     "clearSelection": "清除"
   },
   "form": {
+    "jumpVisibility": "跳转按钮可见性",
+    "jumpPrivate": "私有 · 仅管理员",
+    "jumpPublic": "公开 · 所有人",
+    "jumpVisibilityHint": "仅控制跳转按钮，不会隐藏监控、图标或目标地址。",
+    "jumpEligibilityHint": "复用现有 HTTP(S) 监控地址；包含查询参数、片段或凭证的目标不显示跳转按钮。",
     "create": "添加监控",
     "edit": "编辑监控",
     "name": "名称",

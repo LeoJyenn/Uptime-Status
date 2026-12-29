@@ -1,3 +1,4 @@
+import { notifyAuthChanged } from './session-events';
 import { requestJson as request } from '../api/client';
 import type { AccountAvatarInfo, SessionInfo } from './types';
 import type { SetupDatabaseSelection } from '../../../shared/setup';
@@ -19,16 +20,27 @@ function changeAccount(current: string, fields: { next?: string; username?: stri
   });
 }
 
+/** Notify the lightweight public shell only after a completed authentication. */
+async function afterSignIn<T>(request: Promise<T>): Promise<T> {
+  const result = await request;
+  if (!(result && typeof result === 'object' && 'requiresTwoFactor' in result && result.requiresTwoFactor)) notifyAuthChanged();
+  return result;
+}
+
 export const authApi = {
   session: () => request<SessionInfo>('/api/auth/session'),
 
-  externalLogin: () => request<{ ok: true }>('/api/auth/external', { method: 'POST' }),
+  externalLogin: async () => {
+    const result = await request<{ ok: true }>('/api/auth/external', { method: 'POST' });
+    notifyAuthChanged();
+    return result;
+  },
 
   setup: (credential: string, username: string, password: string, database?: SetupDatabaseSelection) =>
-    request<{ ok: true; user: { id: string; username: string } }>(
+    afterSignIn(request<{ ok: true; user: { id: string; username: string } }>(
       '/api/auth/setup',
       { method: 'POST', body: JSON.stringify({ credential, username, password, database }) },
-    ),
+    )),
 
   configureDatabase: (credential: string, database: SetupDatabaseSelection) =>
     request<{ ok: true; type: SetupDatabaseSelection['type']; configurationId?: string }>('/api/auth/setup/database', {
@@ -36,24 +48,28 @@ export const authApi = {
     }),
 
   login: (username: string, password: string) =>
-    request<LoginResponse>(
+    afterSignIn(request<LoginResponse>(
       '/api/auth/login',
       {
         method: 'POST',
         body: JSON.stringify({ username, password }),
       },
-    ),
+    )),
 
   verifyTwoFactor: (challengeToken: string, code: string) =>
-    request<LoginSessionResponse>(
+    afterSignIn(request<LoginSessionResponse>(
       '/api/auth/2fa/verify',
       {
         method: 'POST',
         body: JSON.stringify({ challengeToken, code }),
       },
-    ),
+    )),
 
-  logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
+  logout: () => {
+    // Hide private links immediately, including any in-flight authorization response.
+    notifyAuthChanged(true);
+    return request<{ ok: true }>('/api/auth/logout', { method: 'POST' }).finally(() => notifyAuthChanged(true));
+  },
 
   changeAccount,
 

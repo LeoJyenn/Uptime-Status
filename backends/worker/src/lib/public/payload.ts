@@ -12,6 +12,7 @@ import { loadHeartbeats, loadLive, loadPushHeartbeats } from '../monitor/store';
 import { pageMonitors } from '../presentation/context';
 import type { PublicMaintenanceNotice } from './maintenance';
 import { getProbeSourceState } from './probe-source';
+import { monitorJumpFields } from '../monitor/jump';
 import { publicTarget } from './redaction';
 
 /** Local constants use the same status encoding as types.ts. / 本地常量使用与 types.ts 相同的状态编码。 */
@@ -319,6 +320,7 @@ export function toUiMonitor(
     sendUrl: 0,
     type: m.type,
     url: publicTarget(m.target, m.type),
+    ...monitorJumpFields(m),
     expiryBadges: addonExpiryBadges(m, entry),
     /** DNS has no expiry day count and is exposed separately. / DNS 没有到期天数，单独公开。 */
     dns,

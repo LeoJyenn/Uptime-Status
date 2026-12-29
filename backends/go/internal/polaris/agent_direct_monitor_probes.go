@@ -163,6 +163,7 @@ func directMonitorTarget(m Object, agentID string) Object {
 	delete(o, "check_source")
 	delete(o, "check_sources")
 	delete(o, "check_consensus")
+	delete(o, "jump_visibility")
 	target := project(m, []string{"type", "target", "method", "expected_status", "keyword", "interval_sec", "timeout_ms", "warn_days"})
 	target["monitor_id"], target["source_version"], target["options"] = m["id"], sourceVersion(m, agentID), o
 	for _, key := range []string{"check_ssl", "check_domain", "check_dns"} {

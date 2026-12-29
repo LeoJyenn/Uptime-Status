@@ -62,6 +62,7 @@
     "clipboard": "自動コピーできませんでした。テキストを選択して手動でコピーしてください。"
   },
   "node": {
+    "openTarget": "{name} のウェブサイトを開く",
     "search": "ノードを検索...",
     "clearSearch": "検索をクリア",
     "filterResults": "{count, plural, other {# 件の監視項目が一致しました}}",

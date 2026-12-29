@@ -188,6 +188,11 @@
     "clearSelection": "清除"
   },
   "form": {
+    "jumpVisibility": "跳轉按鈕可見性",
+    "jumpPrivate": "私人 · 僅管理員",
+    "jumpPublic": "公開 · 所有人",
+    "jumpVisibilityHint": "僅控制跳轉按鈕，不會隱藏監控、圖示或目標位址。",
+    "jumpEligibilityHint": "沿用現有 HTTP(S) 監控位址；含有查詢參數、片段或憑證的目標不顯示跳轉按鈕。",
     "create": "新增監控",
     "edit": "編輯監控",
     "name": "名稱",

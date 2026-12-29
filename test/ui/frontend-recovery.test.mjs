@@ -82,15 +82,20 @@ function compile(part, name, env) {
   const src=source('frontend/src/admin/monitors/MonitorForm.tsx');
   const part=extractFunction(src,'function normalizeForSubmit(');
   const normalize=compile(part,'normalizeForSubmit',{addonsDisabled:false,selectedSource:'',backendSource:'server',isProbeMonitorType:()=>false,isMiddlewareType:()=>false,parseOptions:JSON.parse});
-  const tcp={type:'tcp',target:'example:1',options_json:'{"send":"PING"}'};
+  const tcp={type:'tcp',target:'example:1',options_json:'{"send":"PING"}',jump_visibility:'public'};
   const push=normalize({...tcp,type:'push'});
+  assert.equal(normalize(tcp).jump_visibility, 'public', 'top-level button preference survives save/test normalization');
+  assert.equal(push.jump_visibility, 'public', 'type-specific option rewrites preserve the separate preference');
   assert.equal(push.target,'');assert.deepEqual(JSON.parse(push.options_json),{notificationChannelIds:[],notificationEnabled:true});assert.equal(tcp.options_json,'{"send":"PING"}');
   const configured=normalize({...tcp,type:'push',options_json:JSON.stringify({send:'PING',notificationEnabled:false,notificationChannelIds:['mail']})});
   assert.deepEqual(JSON.parse(configured.options_json),{notificationChannelIds:['mail'],notificationEnabled:false});
 }
 {
   const src = source('frontend/src/admin/monitors/MonitorForm.tsx');
-  const toInput = compile(extractFunction(src, 'function toInput('), 'toInput', { tagKey: tag => tag.id });
+  const toInput = compile(extractFunction(src, 'function toInput('), 'toInput', { tagKey: tag => tag.id, monitorJumpVisibility: value => value === 'public' ? 'public' : 'private' });
+  assert.equal(toInput(null).jump_visibility, 'private', 'new monitor buttons default private');
+  assert.equal(toInput({ type: 'http' }).jump_visibility, 'private', 'legacy monitors default private');
+  assert.equal(toInput({ type: 'http', jump_visibility: 'public' }).jump_visibility, 'public', 'edit preserves public button preference');
   const [input] = src.match(/<Input\s+label=\{t\('form\.timeout'\)\}[\s\S]*?\/>/);
   const state = src.slice(src.indexOf('const [timeoutDraft,'), src.indexOf('const [saving,'));
   let draft = null;

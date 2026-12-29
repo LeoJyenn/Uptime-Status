@@ -884,7 +884,9 @@ const readJson = async (res) => ({ status: res.status, body: await res.json() })
   await post(`/api/monitors/${httpOpts.body.id}`, { name: 'cdn (renamed)' }, 'PUT', auth);
   const afterRename = await row
     .prepare('SELECT options_json FROM monitors WHERE id = ?').bind(httpOpts.body.id).first();
-  eq('an edit that omits options_json keeps them', afterRename.options_json, optsJson);
+  const { jump_visibility, ...probeOptions } = JSON.parse(afterRename.options_json);
+  eq('an edit that omits options_json keeps them', JSON.stringify(probeOptions), optsJson);
+  eq('legacy jump permission defaults private', jump_visibility, 'private');
 
   // The pre-existing types still validate exactly as before.
   // 原有类型的校验行为完全不变。

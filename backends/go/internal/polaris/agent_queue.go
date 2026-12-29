@@ -23,6 +23,13 @@ func sourceVersion(m Object, agentID string) string {
 		if m[key] != nil {
 			value = fmt.Sprint(m[key])
 		}
+		if key == "options_json" {
+			o := options(m)
+			if _, present := o["jump_visibility"]; present {
+				delete(o, "jump_visibility")
+				value = encode(o)
+			}
+		}
 		parts = append(parts, value)
 	}
 	if agentID == "" {
@@ -383,6 +390,7 @@ func (a *App) leaseAgentQueue(ctx context.Context, t *transaction, agentID, kind
 			delete(o, "check_source")
 			delete(o, "check_sources")
 			delete(o, "check_consensus")
+			delete(o, "jump_visibility")
 			addons := requests[id]
 			if addons == nil {
 				addons = Object{}
