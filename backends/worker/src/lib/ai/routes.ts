@@ -80,13 +80,13 @@ aiRoutes.get('/api/admin/ai/models/:id/history', async c => {
 });
 aiRoutes.get('/api/public/ai/models', async c => {
   c.header('cache-control','private, no-store');
-  try { return c.json({ models: (await new AiStore(getDB(c.env)).models()).filter(model => model.enabled && model.isPublic && hasScheduledAiCheck(model)).map(publicAiModel) }); }
+  try { return c.json({ models: (await new AiStore(getDB(c.env)).models()).filter(model => model.isPublic && hasScheduledAiCheck(model)).map(publicAiModel) }); }
   catch (error) { if ((error as { code?: string })?.code === '42P01' || /no such table: ai_/i.test(String(error))) return c.json({ models: [] }); throw error; }
 });
 for (const history of [false,true]) aiRoutes.get(`/api/public/ai/models/:id${history ? '/history' : ''}`, async c => {
   c.header('cache-control','private, no-store');
   const model = await new AiStore(getDB(c.env)).model(c.req.param('id')!);
-  if (!model.enabled || !model.isPublic || !hasScheduledAiCheck(model)) throw new AiError('not_found',404);
+  if (!model.isPublic || !hasScheduledAiCheck(model)) throw new AiError('not_found',404);
   return history ? c.json(await aiHistory(c.env,model.id,aiHistoryDays(c.req.query('days')))) : c.json({ model: publicAiModel(model) });
 });
 
@@ -138,8 +138,13 @@ aiRoutes.post('/api/admin/ai/models/:id/check', async c => {
   const revision = aiRevision(body.revision), channelRevision = aiRevision(body.channelRevision), store = new AiStore(getDB(c.env));
   const model = await store.model(c.req.param('id')), channel = await store.channel(model.channelId);
   if (model.revision !== revision || channel.revision !== channelRevision) throw new AiError('revision_conflict', 409);
+  if (!model.enabled) throw new AiError('ai_disabled', 409);
   const apiKey = await decryptAiCredential(channel.credential_ciphertext, channel.id, c.env.ADMIN_TOKEN);
-  const result = await probeAiModel({ protocol: channel.protocol, baseUrl: channel.base_url, headers: await decryptAiHeaders(channel.headers_ciphertext, channel.id, c.env.ADMIN_TOKEN), apiKey, model: model.modelId, request: model.request, timeoutMs: model.timeoutMs });
+  const headers = await decryptAiHeaders(channel.headers_ciphertext, channel.id, c.env.ADMIN_TOKEN);
+  const latestModel = await store.model(model.id), latestChannel = await store.channel(channel.id);
+  if (latestModel.revision !== revision || latestChannel.revision !== channelRevision) throw new AiError('revision_conflict', 409);
+  if (!latestModel.enabled) throw new AiError('ai_disabled', 409);
+  const result = await probeAiModel({ protocol: channel.protocol, baseUrl: channel.base_url, headers, apiKey, model: model.modelId, request: model.request, timeoutMs: model.timeoutMs });
   if ((await store.model(model.id)).revision !== revision || (await store.channel(channel.id)).revision !== channelRevision) throw new AiError('revision_conflict', 409);
   return c.json({ result: { ...aiPerformance(result), outcome: result.outcome, statusCode: result.statusCode, latencyMs: result.latencyMs, kind: 'model', checkedAt: Math.floor(Date.now() / 1000), revision, channelRevision } satisfies AiManualResult });
 });

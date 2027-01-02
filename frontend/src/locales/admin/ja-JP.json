@@ -2549,7 +2549,7 @@
       "latency": "所要時間の長い順"
     },
     "importModels": "接続先から取り込む",
-    "importHint": "接続先のモデル一覧を読み込み、選んだモデルを同じ設定でまとめて追加します。追加後は各モデルが定期的に実際の呼び出しを行います。",
+    "importHint": "チャネルのモデル一覧を読み込み、追加するモデルを選択します。新しいモデルはチャネルの間隔、監視、公開設定に自動的に従います。監視が有効な場合、予定に従い実際に呼び出します。",
     "remoteLoading": "接続先のモデルを読み込み中…",
     "remoteUnsupported": "このバージョンでは接続先のモデル一覧を読み込めません。手動で追加してください。",
     "searchRemote": "モデル ID を検索",
@@ -2627,7 +2627,20 @@
     "layoutBlockMarkdown": "Markdown 説明",
     "layoutBlockHtml": "カスタム HTML",
     "layoutBlockDivider": "区切り線",
-    "layoutPreviewModelsSlot": "チャネルを開くとモデル一覧テーブルがこの位置に表示されます。"
+    "layoutPreviewModelsSlot": "チャネルを開くとモデル一覧テーブルがこの位置に表示されます。",
+    "channelMonitoringHint": "間隔、監視の有効化、公開設定は、このチャネルの既存および今後追加されるすべてのモデルに適用されます。監視を一時停止しても公開設定は変わりません。各モデルの健全性の結果は独立しています。",
+    "channelMonitoringInherited": "チェック間隔、監視の有効化、公開状態はチャネルの設定と今後の変更に従います。チャネル編集で変更してください。",
+    "channelEstimateModels": "現在の全 {count} モデルと選択した監視状態に基づく合計呼び出し回数の見積もりです。今後のモデルもこの設定に従います。",
+    "channelMonitoringSummary": "{interval} · {state} · {visibility}",
+    "invalidChannelInterval": "間隔は 60〜86400 秒の整数で指定してください。",
+    "monitoringMigrationTitle": "チャネルの監視設定を確認",
+    "monitoringMigrationHint": "既存モデルの監視設定が異なります。最長の既存間隔と保守的なスイッチ値を候補として表示します。確認して保存するまでは変更されません。",
+    "monitoringMigrationIntervals": "既存の間隔（秒）: {intervals}",
+    "monitoringMigrationEnabled": "監視有効: {count}/{total}",
+    "monitoringMigrationPublic": "公開: {count}/{total}",
+    "monitoringMigrationConfirm": "この設定をチャネルの既存および今後追加されるすべてのモデルに統一して適用する",
+    "monitoringMigrationRequired": "保存する前に、既存および今後のすべてのモデルへの適用を確認してください。",
+    "monitoringMigrationPending": "監視設定が異なります。チャネルを編集して確認してください"
   },
   "checkQueue": {
     "title": "Queue による分割確認",

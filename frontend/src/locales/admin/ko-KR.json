@@ -2549,7 +2549,7 @@
       "latency": "소요 시간 긴 순"
     },
     "importModels": "채널에서 가져오기",
-    "importHint": "채널의 모델 목록을 읽고, 선택한 모델을 같은 설정으로 한 번에 추가합니다. 추가 후 각 모델은 예정대로 실제 호출을 보냅니다.",
+    "importHint": "채널의 모델 목록을 읽고 추가할 모델을 선택합니다. 새 모델은 채널의 간격, 모니터링 및 공개 설정을 자동으로 따릅니다. 모니터링이 활성화되면 일정에 따라 실제 호출이 발생합니다.",
     "remoteLoading": "채널 모델을 읽는 중…",
     "remoteUnsupported": "현재 버전에서는 채널 모델 목록을 읽을 수 없습니다. 직접 추가하세요.",
     "searchRemote": "모델 ID 검색",
@@ -2627,7 +2627,20 @@
     "layoutBlockMarkdown": "Markdown 블록",
     "layoutBlockHtml": "사용자 지정 HTML",
     "layoutBlockDivider": "구분선",
-    "layoutPreviewModelsSlot": "채널을 열면 모델 관리 테이블이 이 위치에 표시됩니다."
+    "layoutPreviewModelsSlot": "채널을 열면 모델 관리 테이블이 이 위치에 표시됩니다.",
+    "channelMonitoringHint": "간격, 모니터링 활성화 및 공개 설정은 이 채널의 모든 기존 모델과 향후 추가 모델에 적용됩니다. 모니터링을 일시 중지해도 공개 설정은 변경되지 않으며 각 모델의 상태 결과는 독립적입니다.",
+    "channelMonitoringInherited": "검사 간격, 모니터링 활성화 및 공개 상태는 채널 설정과 향후 변경을 따릅니다. 채널 편집에서 변경하세요.",
+    "channelEstimateModels": "현재 모델 {count}개와 선택한 모니터링 상태에 따른 총 호출 횟수 추정치입니다. 향후 모델도 이 설정을 따릅니다.",
+    "channelMonitoringSummary": "{interval} · {state} · {visibility}",
+    "invalidChannelInterval": "간격은 60~86400 사이의 정수 초여야 합니다.",
+    "monitoringMigrationTitle": "채널 모니터링 설정 확인",
+    "monitoringMigrationHint": "기존 모델의 모니터링 설정이 서로 다릅니다. 가장 긴 기존 간격과 보수적인 스위치 값을 제안합니다. 명시적으로 확인하고 저장하기 전에는 변경되지 않습니다.",
+    "monitoringMigrationIntervals": "기존 간격(초): {intervals}",
+    "monitoringMigrationEnabled": "모니터링 활성화: {count}/{total}",
+    "monitoringMigrationPublic": "공개: {count}/{total}",
+    "monitoringMigrationConfirm": "이 설정을 채널의 모든 기존 모델과 향후 추가 모델에 동일하게 적용합니다",
+    "monitoringMigrationRequired": "저장하기 전에 모든 기존 및 향후 모델에 적용할지 확인하세요.",
+    "monitoringMigrationPending": "모니터링 설정이 다릅니다. 채널을 편집하여 확인하세요"
   },
   "checkQueue": {
     "title": "Queue 일괄 확인",

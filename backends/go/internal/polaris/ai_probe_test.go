@@ -84,7 +84,7 @@ func TestAIProbeProtocols(t *testing.T) {
 				encoded, _ := json.Marshal(response)
 				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(string(encoded)))}, nil
 			})}
-			config := aiProbeConfig{Protocol: tc.Protocol, BaseURL: "https://provider.example/custom%2Ftenant/v1//", APIKey: "fixture-secret", Model: "fixture-model", TimeoutMS: 1000}
+			config := aiProbeConfig{Request: fixtureAINonStreamingRequest(), Protocol: tc.Protocol, BaseURL: "https://provider.example/custom%2Ftenant/v1//", APIKey: "fixture-secret", Model: "fixture-model", TimeoutMS: 1000}
 			if got := probeAIModel(context.Background(), config, client); got.Outcome != "ok" {
 				t.Fatal(got)
 			}
@@ -101,7 +101,7 @@ func TestAIProbeProtocols(t *testing.T) {
 		return nil, nil
 	})}
 	for _, model := range []string{"models/gemini-model", "../models", "%2e%2e", "gemini?key=secret", "gemini#fragment"} {
-		if got := probeAIModel(context.Background(), aiProbeConfig{Protocol: "gemini", BaseURL: "https://provider.example/v1beta", APIKey: "fixture-secret", Model: model, TimeoutMS: 1000}, client); got.Outcome != "invalid_config" {
+		if got := probeAIModel(context.Background(), aiProbeConfig{Request: fixtureAINonStreamingRequest(), Protocol: "gemini", BaseURL: "https://provider.example/v1beta", APIKey: "fixture-secret", Model: model, TimeoutMS: 1000}, client); got.Outcome != "invalid_config" {
 			t.Fatal(got)
 		}
 	}
@@ -137,7 +137,7 @@ func TestAIProbeIsolatedUpstream(t *testing.T) {
 	}
 	client := &http.Client{Transport: transport}
 	defer transport.CloseIdleConnections()
-	config := aiProbeConfig{Protocol: "openai", BaseURL: "https://provider.example/custom%2Ftenant/v1//", APIKey: "fixture-secret", Model: "fixture-model", TimeoutMS: 1000}
+	config := aiProbeConfig{Request: fixtureAINonStreamingRequest(), Protocol: "openai", BaseURL: "https://provider.example/custom%2Ftenant/v1//", APIKey: "fixture-secret", Model: "fixture-model", TimeoutMS: 1000}
 	if result := probeAIModel(context.Background(), config, client); result.Outcome != "ok" {
 		t.Fatal(result)
 	}
@@ -165,7 +165,7 @@ func TestAIProbeIsolatedUpstream(t *testing.T) {
 }
 
 func TestAIProbeRequest(t *testing.T) {
-	config := aiProbeConfig{Protocol: "openai", BaseURL: "https://provider.example/v1/", APIKey: "fixture-secret", Model: "fixture-model", TimeoutMS: 1000}
+	config := aiProbeConfig{Request: fixtureAINonStreamingRequest(), Protocol: "openai", BaseURL: "https://provider.example/v1/", APIKey: "fixture-secret", Model: "fixture-model", TimeoutMS: 1000}
 	client := &http.Client{Transport: aiRoundTrip(func(req *http.Request) (*http.Response, error) {
 		if req.URL.String() != "https://provider.example/v1/chat/completions" || req.Method != "POST" || req.Header.Get("Authorization") != "Bearer fixture-secret" {
 			t.Fatal("invalid request", req.URL, req.Method)

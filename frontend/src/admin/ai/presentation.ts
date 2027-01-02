@@ -80,24 +80,6 @@ export function hostOf(url: string): string {
   }
 }
 
-/** Every model field the update endpoint requires, so a row toggle can save one change. / 更新接口要求的完整字段，便于行内开关只修改一项。 */
-export function modelUpdate(model: AiModel, patch: Partial<Pick<AiModel, 'enabled' | 'isPublic'>>) {
-  return {
-    channelId: model.channelId,
-    name: model.name,
-    modelId: model.modelId,
-    intervalSec: model.intervalSec,
-    timeoutMs: model.timeoutMs,
-    enabled: model.enabled,
-    isPublic: model.isPublic,
-    ...(model.inputPricePerMillion !== undefined ? { inputPricePerMillion: model.inputPricePerMillion } : {}),
-    ...(model.outputPricePerMillion !== undefined ? { outputPricePerMillion: model.outputPricePerMillion } : {}),
-    request: model.request,
-    revision: model.revision,
-    ...patch,
-  };
-}
-
 export type ManualResults = Record<string, AiManualResult>;
 
 /** A manual result only describes the configuration it ran against. / 手动检查结果只对应其运行时的配置版本。 */
@@ -139,17 +121,9 @@ export function channelAvailability(models: AiModel[]): number | null {
   return total ? (ok * 100) / total : null;
 }
 
-export type AiBulkOp = 'pause' | 'resume' | 'public' | 'private' | 'delete';
-export const BULK_PATCH: Record<Exclude<AiBulkOp, 'delete'>, Partial<Pick<AiModel, 'enabled' | 'isPublic'>>> = {
-  pause: { enabled: false },
-  resume: { enabled: true },
-  public: { isPublic: true },
-  private: { isPublic: false },
-};
+/** Channel monitoring cannot be changed by model selection. / 模型选择不能修改渠道监控配置。 */
+export type AiBulkOp = 'delete';
 
-/** Models an operation would actually change; the rest are skipped. / 操作实际会改变的模型，其余跳过。 */
-export function bulkTargets(models: AiModel[], op: AiBulkOp): AiModel[] {
-  if (op === 'delete') return models;
-  const patch = BULK_PATCH[op];
-  return models.filter((model) => (patch.enabled !== undefined && model.enabled !== patch.enabled) || (patch.isPublic !== undefined && model.isPublic !== patch.isPublic));
+export function bulkTargets(models: AiModel[], _op: AiBulkOp): AiModel[] {
+  return models;
 }

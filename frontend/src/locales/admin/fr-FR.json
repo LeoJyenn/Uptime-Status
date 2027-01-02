@@ -2549,7 +2549,7 @@
       "latency": "Plus lents d’abord"
     },
     "importModels": "Importer depuis le canal",
-    "importHint": "Lit la liste des modèles du canal. Les modèles choisis sont ajoutés avec les mêmes réglages et effectuent ensuite de vrais appels planifiés.",
+    "importHint": "Charge la liste des modèles du canal. Sélectionnez ceux à ajouter. Les nouveaux modèles suivent automatiquement la fréquence, la surveillance et la visibilité du canal ; la surveillance activée effectue de vrais appels planifiés.",
     "remoteLoading": "Lecture des modèles du canal…",
     "remoteUnsupported": "Cette version ne peut pas encore lire la liste des modèles du canal. Ajoutez-les à la main.",
     "searchRemote": "Rechercher un ID de modèle",
@@ -2627,7 +2627,20 @@
     "layoutBlockMarkdown": "Bloc Markdown",
     "layoutBlockHtml": "HTML personnalisé",
     "layoutBlockDivider": "Séparateur",
-    "layoutPreviewModelsSlot": "Le tableau des modèles s’affiche ici lors de la consultation d’un canal."
+    "layoutPreviewModelsSlot": "Le tableau des modèles s’affiche ici lors de la consultation d’un canal.",
+    "channelMonitoringHint": "La fréquence, la surveillance et la visibilité s’appliquent à tous les modèles actuels et futurs de ce canal. Suspendre la surveillance ne modifie pas la visibilité. Les résultats de santé de chaque modèle restent indépendants.",
+    "channelMonitoringInherited": "La fréquence, la surveillance et la visibilité suivent le canal et ses modifications futures. Modifiez-les dans les paramètres du canal.",
+    "channelEstimateModels": "Estimation du total pour les {count} modèles actuels, selon l’état de surveillance sélectionné. Les futurs modèles suivront aussi ces paramètres.",
+    "channelMonitoringSummary": "{interval} · {state} · {visibility}",
+    "invalidChannelInterval": "L’intervalle doit être un nombre entier de secondes entre 60 et 86400.",
+    "monitoringMigrationTitle": "Confirmer les paramètres de surveillance du canal",
+    "monitoringMigrationHint": "Les paramètres des modèles actuels diffèrent. L’intervalle existant le plus long et des valeurs prudentes sont proposés. Aucun changement avant confirmation explicite et enregistrement.",
+    "monitoringMigrationIntervals": "Intervalles existants (secondes) : {intervals}",
+    "monitoringMigrationEnabled": "Surveillance activée : {count}/{total}",
+    "monitoringMigrationPublic": "Publics : {count}/{total}",
+    "monitoringMigrationConfirm": "Appliquer uniformément ces paramètres à tous les modèles actuels et futurs de ce canal",
+    "monitoringMigrationRequired": "Confirmez l’application aux modèles actuels et futurs avant d’enregistrer.",
+    "monitoringMigrationPending": "Paramètres de surveillance différents — modifiez le canal pour les confirmer"
   },
   "checkQueue": {
     "title": "Vérifications par Queue",

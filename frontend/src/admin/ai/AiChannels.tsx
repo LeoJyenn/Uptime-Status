@@ -118,6 +118,15 @@ export function AiChannelList({
   );
 }
 
+function ChannelMonitoringStatus({ channel }: { channel: AiChannel }) {
+  const t = useTranslations('admin.ai');
+  return <span>{channel.monitoringMigration ? t('monitoringMigrationPending') : t('channelMonitoringSummary', {
+    interval: t('intervalValue', { seconds: channel.intervalSec }),
+    state: t(channel.enabled ? 'enabled' : 'paused'),
+    visibility: t(channel.isPublic ? 'public' : 'private'),
+  })}</span>;
+}
+
 function ChannelRow({
   channel,
   models,
@@ -171,6 +180,7 @@ function ChannelRow({
             ) : null}
             {channel.headerNames.length ? <span className="shrink-0">· {t('headersCount', { count: channel.headerNames.length })}</span> : null}
           </p>
+          <p className="mt-1 text-[12px] text-[var(--polaris-ink-3)]"><ChannelMonitoringStatus channel={channel} /></p>
         </div>
       </div>
 
@@ -303,6 +313,7 @@ export function ChannelSummary({
       </dl>
       <div className="mt-4 flex flex-col gap-3 border-t border-[var(--polaris-line-soft)] pt-3 sm:flex-row sm:items-center sm:gap-x-4">
         <div className="flex min-w-0 flex-wrap sm:flex-1 items-center gap-x-4 gap-y-1 text-[12px] text-[var(--polaris-ink-3)]">
+          <ChannelMonitoringStatus channel={channel} />
           {result ? <ManualResult result={result} label={t('lastTest')} /> : <span>{t('testHint')}</span>}
           <span className="text-[var(--polaris-ink-4)]">{t('updatedAgo', { time: ago(channel.updatedAt) })}</span>
         </div>

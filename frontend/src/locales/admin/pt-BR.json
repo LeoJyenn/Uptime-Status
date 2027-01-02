@@ -2549,7 +2549,7 @@
       "latency": "Mais lentos primeiro"
     },
     "importModels": "Importar do canal",
-    "importHint": "Lê a lista de modelos do canal. Os modelos escolhidos são adicionados com as mesmas configurações e passam a fazer chamadas reais agendadas.",
+    "importHint": "Lê a lista de modelos do canal. Selecione os que deseja adicionar. Novos modelos seguem automaticamente o intervalo, monitoramento e visibilidade do canal; o monitoramento ativado faz chamadas reais conforme a programação.",
     "remoteLoading": "Lendo os modelos do canal…",
     "remoteUnsupported": "Esta versão ainda não lê a lista de modelos do canal. Adicione-os manualmente.",
     "searchRemote": "Buscar ID do modelo",
@@ -2627,7 +2627,20 @@
     "layoutBlockMarkdown": "Bloco Markdown",
     "layoutBlockHtml": "HTML personalizado",
     "layoutBlockDivider": "Divisor",
-    "layoutPreviewModelsSlot": "A tabela de modelos aparece nesta posição ao abrir um canal."
+    "layoutPreviewModelsSlot": "A tabela de modelos aparece nesta posição ao abrir um canal.",
+    "channelMonitoringHint": "O intervalo, o monitoramento e a visibilidade se aplicam a todos os modelos atuais e futuros deste canal. Pausar o monitoramento não altera a visibilidade. Os resultados de integridade de cada modelo continuam independentes.",
+    "channelMonitoringInherited": "O intervalo, o monitoramento e a visibilidade seguem o canal e suas alterações futuras. Altere-os no editor do canal.",
+    "channelEstimateModels": "Estimativa total dos {count} modelos atuais conforme o estado de monitoramento selecionado. Os futuros modelos também seguirão estas configurações.",
+    "channelMonitoringSummary": "{interval} · {state} · {visibility}",
+    "invalidChannelInterval": "O intervalo deve ser um número inteiro de segundos entre 60 e 86400.",
+    "monitoringMigrationTitle": "Confirmar configurações de monitoramento do canal",
+    "monitoringMigrationHint": "Os modelos atuais têm configurações diferentes. São sugeridos o maior intervalo existente e valores conservadores. Nada muda até confirmar explicitamente e salvar.",
+    "monitoringMigrationIntervals": "Intervalos existentes (segundos): {intervals}",
+    "monitoringMigrationEnabled": "Monitoramento ativado: {count}/{total}",
+    "monitoringMigrationPublic": "Públicos: {count}/{total}",
+    "monitoringMigrationConfirm": "Aplicar estas configurações uniformemente a todos os modelos atuais e futuros deste canal",
+    "monitoringMigrationRequired": "Confirme a aplicação a todos os modelos atuais e futuros antes de salvar.",
+    "monitoringMigrationPending": "Configurações de monitoramento diferentes — edite o canal para confirmar"
   },
   "checkQueue": {
     "title": "Verificações por Queue",

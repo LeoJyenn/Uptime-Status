@@ -80,7 +80,7 @@ func runAIManagement(t *testing.T, s *testServer) {
 	bad["baseUrl"] = "https://169.254.169.254/v1"
 	req("POST", prefix+"channels", bad, 400, "invalid_ai_url")
 	channel := object(req("POST", prefix+"channels", input, 201, "")["channel"])
-	if channel["hasApiKey"] != true || channel["baseUrl"] != input["baseUrl"] || channel["notificationEnabled"] != true || len(channel) != 11 {
+	if channel["hasApiKey"] != true || channel["baseUrl"] != input["baseUrl"] || channel["notificationEnabled"] != true || len(channel) != 14 {
 		t.Fatal(channel)
 	}
 	channelPath := prefix + "channels/" + str(channel, "id")
@@ -134,7 +134,7 @@ func runAIManagement(t *testing.T, s *testServer) {
 	replacement["apiKey"], replacement["revision"] = "fixture-api-key-second", channel["revision"]
 	channel = object(req("PUT", channelPath, replacement, 200, "")["channel"])
 	expectedKey = str(replacement, "apiKey")
-	modelInput := Object{"channelId": channel["id"], "name": "Model", "modelId": "fixture-model"}
+	modelInput := Object{"channelId": channel["id"], "name": "Model", "modelId": "fixture-model", "request": fixtureAINonStreamingRequest()}
 	bad = clone(modelInput)
 	bad["channelId"] = "missing"
 	req("POST", prefix+"models", bad, 404, "not_found")
@@ -151,7 +151,7 @@ func runAIManagement(t *testing.T, s *testServer) {
 	req("POST", prefix+"models", bad, 409, "duplicate_model")
 	bad = clone(model)
 	bad["enabled"] = 0
-	req("PUT", modelPath, bad, 400, "invalid_request")
+	model = object(req("PUT", modelPath, bad, 200, "")["model"])
 	paused := clone(model)
 	paused["enabled"], paused["isPublic"] = false, true
 	model = object(req("PUT", modelPath, paused, 200, "")["model"])
@@ -262,7 +262,7 @@ func runAIManagement(t *testing.T, s *testServer) {
 			}
 			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(encode(response)))}, nil
 		})}
-		native := object(req("POST", prefix+"channels", Object{"name": protocol, "baseUrl": "https://provider.example/v1", "protocol": protocol, "apiKey": "fixture-secret"}, 201, "")["channel"])
+		native := object(req("POST", prefix+"channels", Object{"name": protocol, "baseUrl": "https://provider.example/v1", "protocol": protocol, "apiKey": "fixture-secret", "isPublic": true}, 201, "")["channel"])
 		nativePath := prefix + "channels/" + str(native, "id")
 		change := clone(native)
 		change["name"] = protocol + " edited"
@@ -270,7 +270,7 @@ func runAIManagement(t *testing.T, s *testServer) {
 		if native["protocol"] != protocol {
 			t.Fatal(native)
 		}
-		nativeModel := object(req("POST", prefix+"models", Object{"name": "Native", "channelId": native["id"], "modelId": "fixture-model", "isPublic": true}, 201, "")["model"])
+		nativeModel := object(req("POST", prefix+"models", Object{"name": "Native", "channelId": native["id"], "modelId": "fixture-model", "request": fixtureAINonStreamingRequest()}, 201, "")["model"])
 		publicPath := "/api/public/ai/models/" + str(nativeModel, "id")
 		code, publicResult := s.request(t, "GET", publicPath, nil, false)
 		expectStatus(t, code, 404, publicResult)

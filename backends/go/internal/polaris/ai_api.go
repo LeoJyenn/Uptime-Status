@@ -12,7 +12,8 @@ import (
 func aiView(kind string, row Object) Object {
 	fields := []string{"id", "name", "revision", "createdAt", "updatedAt"}
 	if kind == "channels" {
-		fields = append(fields, "baseUrl", "protocol")
+		row = aiChannelMonitoringView(row)
+		fields = append(fields, "baseUrl", "protocol", "intervalSec", "enabled", "isPublic")
 	} else {
 		fields = append(fields, "channelId", "modelId", "intervalSec", "timeoutMs", "enabled", "isPublic")
 	}
@@ -21,6 +22,9 @@ func aiView(kind string, row Object) Object {
 		view[field] = row[field]
 	}
 	if kind == "channels" {
+		if row["monitoringMigration"] != nil {
+			view["monitoringMigration"] = row["monitoringMigration"]
+		}
 		view["hasApiKey"] = str(row, "credential_ciphertext") != ""
 		view["headerNames"] = stringsOf(row["headerNames"])
 		view["notificationChannelIds"] = stringsOf(row["notificationChannelIds"])
@@ -44,7 +48,10 @@ func aiKind(kind string) string {
 func (a *App) aiRoute(pattern string, h handler) {
 	a.route(pattern, false, func(w http.ResponseWriter, r *http.Request) error {
 		r.Body = http.MaxBytesReader(w, r.Body, 262144)
-		err := h(w, r)
+		err := a.ensureAIMonitoring(r.Context())
+		if err == nil {
+			err = h(w, r)
+		}
 		if err != nil && (strings.Contains(err.Error(), "SQLITE_BUSY") || strings.Contains(err.Error(), "SQLITE_LOCKED")) {
 			return failure("revision_conflict", 409)
 		}
@@ -245,6 +252,16 @@ func (a *App) aiSave(w http.ResponseWriter, r *http.Request, kind string, create
 			if channel == nil {
 				return failure("not_found", 404)
 			}
+			inherited := aiChannelMonitoringView(channel)
+			if previous != nil && previous["channelId"] == input["channelId"] && !aiMonitoringConfigured(channel) {
+				inherited = previous
+			}
+			for _, key := range aiMonitoringFields {
+				input[key] = inherited[key]
+			}
+			if integer(input, "timeoutMs") >= integer(input, "intervalSec")*1000 {
+				return failure("invalid_request", 400)
+			}
 			if !validAIModelID(str(channel, "protocol"), str(input, "modelId")) {
 				return failure("invalid_ai_model_id", 400)
 			}
@@ -261,6 +278,20 @@ func (a *App) aiSave(w http.ResponseWriter, r *http.Request, kind string, create
 			}
 		}
 		if kind == "channels" {
+			if previous != nil && !aiMonitoringConfigured(previous) {
+				provided := input["intervalSec"] != nil || input["enabled"] != nil || input["isPublic"] != nil
+				if provided && (b["confirmMonitoringMigration"] != true || input["intervalSec"] == nil || input["enabled"] == nil || input["isPublic"] == nil) {
+					return failure("invalid_request", 400)
+				}
+				if !provided {
+					input["monitoringMigration"], input["monitoringCandidate"] = previous["monitoringMigration"], previous["monitoringCandidate"]
+				}
+			}
+			for _, key := range aiMonitoringFields {
+				if _, present := input[key]; !present {
+					input[key] = previous[key]
+				}
+			}
 			if input["notificationChannelIds"] == nil {
 				input["notificationChannelIds"] = stringsOf(previous["notificationChannelIds"])
 			} else {
@@ -286,6 +317,9 @@ func (a *App) aiSave(w http.ResponseWriter, r *http.Request, kind string, create
 			for _, model := range models {
 				if model["channelId"] != id {
 					continue
+				}
+				if aiMonitoringConfigured(input) && integer(model, "timeoutMs") >= integer(input, "intervalSec")*1000 {
+					return failure("invalid_request", 400)
 				}
 				if !validAIModelID(str(input, "protocol"), str(model, "modelId")) {
 					return failure("invalid_ai_model_id", 400)
@@ -326,7 +360,7 @@ func (a *App) aiSave(w http.ResponseWriter, r *http.Request, kind string, create
 		}
 		if previous != nil {
 			changed := false
-			fields := []string{"channelId", "modelId", "intervalSec", "timeoutMs"}
+			fields := []string{"channelId", "modelId", "timeoutMs"}
 			if kind == "channels" {
 				fields = []string{"baseUrl", "protocol"}
 			} else {
@@ -350,7 +384,17 @@ func (a *App) aiSave(w http.ResponseWriter, r *http.Request, kind string, create
 				saved["checkRevision"] = previous["checkRevision"]
 			}
 		}
-		return tx.put(aiKind(kind), id, saved)
+		if err := tx.put(aiKind(kind), id, saved); err != nil {
+			return err
+		}
+		if kind == "channels" && previous != nil {
+			models, err := tx.list("ai_model")
+			if err != nil {
+				return err
+			}
+			return aiRescheduleMonitoring(tx, previous, saved, models, now)
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -426,6 +470,9 @@ func (a *App) aiCheck(w http.ResponseWriter, r *http.Request, modelCheck bool) e
 		if channel["revision"] != channelRevision {
 			return failure("revision_conflict", 409)
 		}
+		if modelCheck && !boolean(aiEffectiveModel(model, channel)["enabled"]) {
+			return failure("ai_disabled", 409)
+		}
 		return nil
 	}
 	if err = a.store.mutate(r.Context(), read); err != nil {
@@ -437,6 +484,11 @@ func (a *App) aiCheck(w http.ResponseWriter, r *http.Request, modelCheck bool) e
 	}
 	headers, err := a.decryptAIHeaders(r.Context(), channel)
 	if err != nil {
+		return err
+	}
+	// Credential loading may await storage; re-read the authoritative settings
+	// immediately before dispatch so an acknowledged pause cannot start a probe.
+	if err = a.store.mutate(r.Context(), read); err != nil {
 		return err
 	}
 	config := aiProbeConfig{Headers: headers, Protocol: str(channel, "protocol"), BaseURL: str(channel, "baseUrl"), APIKey: apiKey, TimeoutMS: 10000}

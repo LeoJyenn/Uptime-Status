@@ -8,7 +8,7 @@ import { TONE_TEXT } from '@/components/ui/StatusDot';
 import { useTimeAgo } from '@/hooks/useTimeAgo';
 import { Button, Checkbox, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Tooltip } from '@heroui/react';
 import clsx from 'clsx';
-import { Bot, Copy, Download, Eye, EyeOff, History, MoreHorizontal, Pause, Pencil, Play, Plus, SearchCheck, Trash2, X } from 'lucide-react';
+import { Bot, Copy, Download, EyeOff, History, MoreHorizontal, Pencil, Plus, SearchCheck, Trash2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 import { hasScheduledAiCheck, type AiChannel, type AiModel } from '../../../../shared/ai-management';
@@ -16,15 +16,13 @@ import { EmptyState } from '../components/ConsolePrimitives';
 import { PulseArt, SearchArt } from '../components/illustrations';
 import { ListFooter, ListFrame, ListToolbar, ManualResult, SortSelect, availabilityInk } from './AiParts';
 import { formatMonthlyCostUsd } from './model-form';
-import { aiBucket, aiTone, bucketCounts, bulkTargets, manualResult, sortModels, type AiBucket, type AiBulkOp, type AiSort, type ManualResults } from './presentation';
+import { aiBucket, aiTone, bucketCounts, manualResult, sortModels, type AiBucket, type AiBulkOp, type AiSort, type ManualResults } from './presentation';
 
 interface ModelHandlers {
   onHistory: (model: AiModel) => void;
   onCheck: (model: AiModel) => void;
   onEdit: (model: AiModel) => void;
   onDuplicate: (model: AiModel) => void;
-  onToggle: (model: AiModel) => void;
-  onTogglePublic: (model: AiModel) => void;
   onDelete: (model: AiModel) => void;
 }
 
@@ -214,12 +212,6 @@ function BulkBar({
   const t = useTranslations('admin.ai');
   const action = useTranslations('admin.action');
   const locked = busy !== null;
-  const ops: Array<{ op: AiBulkOp; icon: React.ReactNode; label: string }> = [
-    { op: 'resume', icon: <Play size={14} />, label: t('resume') },
-    { op: 'pause', icon: <Pause size={14} />, label: t('pause') },
-    { op: 'public', icon: <Eye size={14} />, label: t('makePublic') },
-    { op: 'private', icon: <EyeOff size={14} />, label: t('makePrivate') },
-  ];
   return (
     <>
       {leading}
@@ -227,15 +219,6 @@ function BulkBar({
         {progress ? t('bulkProgress', { done: progress.done, total: progress.total }) : t('selectedCount', { count: picked.length })}
       </span>
       <div className="flex flex-wrap items-center gap-1">
-        {ops.map(({ op, icon, label }) => {
-          const count = bulkTargets(picked, op).length;
-          return (
-            <Button key={op} size="sm" variant="light" isDisabled={locked || count === 0} startContent={icon} onPress={() => onBulk(op, picked)}>
-              {label}
-              {count && count !== picked.length ? <span className="polaris-num text-[var(--polaris-ink-4)]">{count}</span> : null}
-            </Button>
-          );
-        })}
         <Button size="sm" variant="light" color="danger" isDisabled={locked} startContent={<Trash2 size={14} />} onPress={() => onBulk('delete', picked)}>
           {action('delete')}
         </Button>
@@ -259,8 +242,6 @@ function ModelRow({
   onCheck,
   onEdit,
   onDuplicate,
-  onToggle,
-  onTogglePublic,
   onDelete,
 }: ModelHandlers & {
   model: AiModel;
@@ -318,8 +299,8 @@ function ModelRow({
                 {model.name}
               </button>
               <AiCheckBadges checkType={checkType} stream={stream} />
-              {model.isPublic && model.enabled ? null : (
-                <Tooltip content={t(model.isPublic ? 'pausedHiddenHint' : 'privateHint')} delay={300} closeDelay={0}>
+              {model.isPublic ? null : (
+                <Tooltip content={t('privateHint')} delay={300} closeDelay={0}>
                   <span className="inline-flex shrink-0 text-[var(--polaris-ink-4)]">
                     <EyeOff size={13} aria-label={t('private')} />
                   </span>
@@ -391,19 +372,13 @@ function ModelRow({
                 <MoreHorizontal size={16} />
               </Button>
             </DropdownTrigger>
-            <DropdownMenu aria-label={t('moreNamed', { name: model.name })} disabledKeys={locked ? ['toggle', 'public', 'delete'] : []}>
+            <DropdownMenu aria-label={t('moreNamed', { name: model.name })} disabledKeys={locked ? ['delete'] : []}>
               <DropdownSection showDivider>
                 <DropdownItem key="edit" startContent={<Pencil size={15} />} onPress={() => onEdit(model)}>
                   {action('edit')}
                 </DropdownItem>
                 <DropdownItem key="duplicate" startContent={<Copy size={15} />} onPress={() => onDuplicate(model)}>
                   {t('duplicate')}
-                </DropdownItem>
-                <DropdownItem key="toggle" startContent={model.enabled ? <Pause size={15} /> : <Play size={15} />} onPress={() => onToggle(model)}>
-                  {t(model.enabled ? 'pause' : 'resume')}
-                </DropdownItem>
-                <DropdownItem key="public" startContent={model.isPublic ? <EyeOff size={15} /> : <Eye size={15} />} onPress={() => onTogglePublic(model)}>
-                  {t(model.isPublic ? 'makePrivate' : 'makePublic')}
                 </DropdownItem>
               </DropdownSection>
               <DropdownSection>

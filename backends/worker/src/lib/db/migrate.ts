@@ -64,6 +64,7 @@ const EXPECTED_PG_MIGRATIONS = [
   '0053_bark_notification.postgres.sql',
   '0054_agent_keepalive.postgres.sql',
   '0055_agent_uninstall.postgres.sql',
+  '0056_ai_channel_monitoring.postgres.sql',
 ] as const;
 
 export interface MigrateProbeResult {
@@ -113,6 +114,7 @@ export async function probeSchema(
     ...['id','title','status','impact','is_public','monitor_ids','created_at','updated_at','resolved_at'].map(column => `incidents.${column}`),
     ...['id','incident_id','status','message','created_at'].map(column => `incident_updates.${column}`),
     ...['input_price_per_million', 'output_price_per_million'].map(column => `ai_models.${column}`),
+    ...['interval_sec', 'enabled', 'is_public'].map(column => `ai_channels.${column}`),
     ...['monitor_id', 'node_id', 'scheduled_at', 'source_version', 'observed_at', 'status', 'latency_ms', 'status_code', 'message', 'steps_json', 'days_left', 'records_json', 'addons_json'].map(column => `monitor_probe_samples.${column}`),
     ...['agent_id', 'desired_json', 'desired_revision', 'reported_json', 'applied_revision', 'last_error', 'updated_at'].map((column) => `agent_runtime_configs.${column}`),
     ...['id', 'name', 'token', 'active', 'is_public', 'group_id', 'sort_order', 'options_json', 'created_at', 'updated_at'].map(column => `agents.${column}`),

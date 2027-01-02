@@ -214,6 +214,10 @@ func openStore(ctx context.Context, databaseURL string, newPostgres bool) (*Stor
 			return nil, &databaseOpenError{stage: "schema_commit", cause: err}
 		}
 	}
+	if err = s.migrateAIMonitoring(ctx); err != nil {
+		db.Close()
+		return nil, &databaseOpenError{stage: "ai_monitoring_upgrade", cause: err}
+	}
 	return s, nil
 }
 

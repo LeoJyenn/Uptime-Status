@@ -17,7 +17,7 @@ const scope=env=>Object.assign(Object.create(env),{UPTIME:{writeDataPoint(){poin
 export default {
  queue(batch,env,ctx){return worker.queue(batch,scope(env),ctx);},
  async fetch(request,env,ctx){env=scope(env);const path=new URL(request.url).pathname;
- if(path==='/fixture/seed'){const store=new AiStore(getDB(env));const c=await store.saveChannel({name:'local',baseUrl:'https://provider.example/v1',protocol:'openai',apiKey:'fixture-local-queue'},env.ADMIN_TOKEN);const m=await store.saveModel({channelId:c.id,name:'local',modelId:'local',intervalSec:300,timeoutMs:1000,enabled:true,isPublic:false});await env.DB.prepare('INSERT INTO monitors(id,name,type,target,created_at,updated_at) VALUES(?,?,?,?,?,?)').bind('native','Native','http','https://native.example/check',1,1).run();return Response.json({id:m.id});}
+ if(path==='/fixture/seed'){const store=new AiStore(getDB(env));const c=await store.saveChannel({name:'local',baseUrl:'https://provider.example/v1',protocol:'openai',apiKey:'fixture-local-queue',intervalSec:300,enabled:true,isPublic:false},env.ADMIN_TOKEN);const m=await store.saveModel({channelId:c.id,name:'local',modelId:'local',timeoutMs:1000,request:{prompt:'Reply OK.',maxOutputTokens:64,expectedText:'',stream:false}});await env.DB.prepare('INSERT INTO monitors(id,name,type,target,created_at,updated_at) VALUES(?,?,?,?,?,?)').bind('native','Native','http','https://native.example/check',1,1).run();return Response.json({id:m.id});}
  if(path==='/fixture/tick')return Response.json(await runTick(env,Math.floor(Date.now()/1000)));
  if(path==='/fixture/calls')return Response.json({calls,points});
  return api.fetch(request,env,ctx);
@@ -35,6 +35,8 @@ try{
  q=await poll(()=>req('GET','/api/admin/check-queue'),v=>v.verification.state==='passed');assert.equal(q.canEnable,true);assert.equal((await req('GET','/fixture/calls')).calls,0);
  q=await req('PUT','/api/admin/check-queue',{revision:q.revision,enabled:true});assert.equal(q.enabled,true);
  const presentation=await req('GET','/api/admin/presentation');await req('PUT','/api/admin/presentation',{revision:presentation.revision,config:{...presentation.config,aiEnabled:true}});
+ // Queue checks are isolated from the independent model-discovery schedule.
+ await req('PUT','/api/admin/ai/sync',{paused:true});
  const {id}=await req('GET','/fixture/seed');await req('GET','/fixture/tick');
  const completed=await poll(()=>req('GET','/api/admin/ai/models'),v=>v.models[0]?.live.total===1);assert.equal(completed.models[0].id,id);assert.equal(completed.models[0].live.outcome,'ok');
  assert.deepEqual(await req('GET','/fixture/calls'),{calls:2,points:2});

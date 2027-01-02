@@ -13,7 +13,7 @@ Self-hosted uptime monitoring and status pages for websites, servers, and AI/mod
 - **Website and API checks** — monitor availability, latency, and response health.
 - **Public status pages** — publish service status, incidents, maintenance, and history.
 - **Host monitoring** — connect Linux, macOS, or Windows hosts with [Status-Agent](https://github.com/LeoJyenn/Status-Agent).
-- **AI/model monitoring** — track model endpoint availability and response time.
+- **AI/model monitoring** — track model endpoint availability and response time; configure check intervals, monitoring and public visibility per channel. See the [channel monitoring upgrade notes](AI_MONITORING_MIGRATION.md) before upgrading an existing installation.
 - **Alerts and maintenance** — configure notification channels, routing, and maintenance windows.
 - **Multi-language interface** — public pages and administration UI support multiple locales.
 - **Two backends** — deploy on Cloudflare Workers or run the Go backend on your own server.

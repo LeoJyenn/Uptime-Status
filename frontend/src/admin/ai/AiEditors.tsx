@@ -1,7 +1,7 @@
 import { ApiError } from '@/api/errors';
 import { Drawer } from '@/components/ui/MotionOverlays';
 import { Segmented } from '@/components/ui/Segmented';
-import { Button, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, Switch, Textarea } from '@heroui/react';
+import { Button, Checkbox, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, Switch, Textarea } from '@heroui/react';
 import clsx from 'clsx';
 import { Download, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -21,7 +21,7 @@ import { HeadersEditor, RequestBodyEditor, StructuredSchemaEditor, ToolCallEdito
 
 const INTERVAL_PRESETS = [60, 300, 900, 1800, 3600];
 
-function Editor({ title, subtitle, formId, busy, onClose, children }: { title: string; subtitle?: ReactNode; formId: string; busy: boolean; onClose: () => void; children: ReactNode }) {
+function Editor({ title, subtitle, formId, busy, saveDisabled = false, onClose, children }: { title: string; subtitle?: ReactNode; formId: string; busy: boolean; saveDisabled?: boolean; onClose: () => void; children: ReactNode }) {
   const t = useTranslations('admin.action');
   return (
     <Drawer isOpen placement="right" size="lg" scrollBehavior="inside" isDismissable={!busy} isKeyboardDismissDisabled={busy} onClose={() => !busy && onClose()} classNames={{ base: 'bg-[var(--polaris-panel)]' }}>
@@ -35,7 +35,7 @@ function Editor({ title, subtitle, formId, busy, onClose, children }: { title: s
           <Button variant="light" isDisabled={busy} onPress={onClose}>
             {t('cancel')}
           </Button>
-          <Button color="primary" type="submit" form={formId} isLoading={busy}>
+          <Button color="primary" type="submit" form={formId} isLoading={busy} isDisabled={saveDisabled}>
             {t('save')}
           </Button>
         </DrawerFooter>
@@ -164,10 +164,30 @@ function RemoteSuggestions({ channel, value, disabled, onPick }: { channel: AiCh
   );
 }
 
-export function ChannelEditor({ channel, onClose, onSaved }: { channel: AiChannel | null; onClose: () => void; onSaved: (channel: AiChannel) => void }) {
+/** Never enable or publish a mixed legacy channel implicitly. / 旧渠道存在差异时不自动启用或公开。 */
+function channelMonitoring(channel: AiChannel | null) {
+  const migration = channel?.monitoringMigration;
+  return migration ? {
+    intervalSec: migration.intervals.length ? Math.max(...migration.intervals) : 300,
+    enabled: migration.modelCount > 0 && migration.enabledCount === migration.modelCount,
+    isPublic: migration.modelCount > 0 && migration.publicCount === migration.modelCount,
+  } : { intervalSec: channel?.intervalSec ?? 300, enabled: channel?.enabled ?? true, isPublic: channel?.isPublic ?? false };
+}
+
+export function ChannelEditor({ channel, models = [], onClose, onSaved }: { channel: AiChannel | null; models?: AiModel[]; onClose: () => void; onSaved: (channel: AiChannel) => void }) {
   const t = useTranslations('admin.ai');
+  const format = useFormatter();
   const describe = useAiError();
   const [current, setCurrent] = useState(channel);
+  const [interval, setIntervalValue] = useState(String(channelMonitoring(channel).intervalSec));
+  const [enabled, setEnabled] = useState(channelMonitoring(channel).enabled);
+  const [isPublic, setIsPublic] = useState(channelMonitoring(channel).isPublic);
+  const [monitoringConfirmed, setMonitoringConfirmed] = useState(false);
+  const migration = current?.monitoringMigration;
+  const intervalSec = Number(interval);
+  const intervalValid = Number.isInteger(intervalSec) && intervalSec >= 60 && intervalSec <= 86400;
+  const modelCount = migration?.modelCount ?? models.filter(model => model.channelId === current?.id).length;
+  const daily = enabled && intervalValid ? Math.ceil(86400 / intervalSec) * modelCount : 0;
   const [name, setName] = useState(channel?.name ?? '');
   const [baseUrl, setBaseUrl] = useState(channel?.baseUrl ?? '');
   const [notificationIds, setNotificationIds] = useState(channel?.notificationChannelIds ?? []);
@@ -210,6 +230,11 @@ export function ChannelEditor({ channel, onClose, onSaved }: { channel: AiChanne
       setName(latest.name);
       setBaseUrl(latest.baseUrl);
       setProtocol(latest.protocol);
+      const monitoring = channelMonitoring(latest);
+      setIntervalValue(String(monitoring.intervalSec));
+      setEnabled(monitoring.enabled);
+      setIsPublic(monitoring.isPublic);
+      setMonitoringConfirmed(false);
       setNotificationIds(latest.notificationChannelIds);
       setNotificationEnabled(latest.notificationEnabled);
       setApiKey('');
@@ -230,6 +255,8 @@ export function ChannelEditor({ channel, onClose, onSaved }: { channel: AiChanne
     event.preventDefault();
     if (!notificationValid) return;
     if (inFlight.current) return;
+    if (migration && !monitoringConfirmed) { setError(t('monitoringMigrationRequired')); return; }
+    if (!intervalValid) { setError(t('invalidChannelInterval')); return; }
     if (headerConflict) { setError(t('errors.revision_conflict')); setConflict(true); return; }
     let headers: Record<string, string> | undefined;
     if (!current || headersDraft?.revision === current.revision) {
@@ -246,6 +273,10 @@ export function ChannelEditor({ channel, onClose, onSaved }: { channel: AiChanne
       protocol,
       notificationChannelIds: notificationIds,
       notificationEnabled,
+      intervalSec,
+      enabled,
+      isPublic,
+      ...(migration && monitoringConfirmed ? { confirmMonitoringMigration: true } : {}),
       ...(!current || replaceKey ? { apiKey } : {}),
       ...(headers ? { headers } : {}),
     };
@@ -263,7 +294,7 @@ export function ChannelEditor({ channel, onClose, onSaved }: { channel: AiChanne
   };
 
   return (
-    <Editor title={t(current ? 'editChannel' : 'addChannel')} subtitle={current ? <span className="truncate">{current.name}</span> : undefined} formId="ai-channel-form" busy={busy} onClose={onClose}>
+    <Editor title={t(current ? 'editChannel' : 'addChannel')} subtitle={current ? <span className="truncate">{current.name}</span> : undefined} formId="ai-channel-form" busy={busy} saveDisabled={Boolean(migration && !monitoringConfirmed)} onClose={onClose}>
       <form id="ai-channel-form" onSubmit={(event) => void save(event)} className="flex flex-col gap-6">
         <Section title={t('sectionConnection')}>
           <Input label={t('channelName')} name="name" value={name} onValueChange={setName} description={t('channelPublicNameHint')} isRequired maxLength={120} isDisabled={busy} autoFocus />
@@ -345,6 +376,71 @@ export function ChannelEditor({ channel, onClose, onSaved }: { channel: AiChanne
           ) : <p role="status" className="text-[12.5px] text-[var(--polaris-ink-3)]">{t('headersLoading')}</p>}
         </Section>
 
+        {migration ? (
+          <section role="alert" className="flex flex-col gap-3 rounded-xl border border-warning/30 bg-warning/[0.04] px-3.5 py-3 text-[12.5px] leading-5">
+            <h3 className="font-semibold text-[var(--polaris-ink)]">{t('monitoringMigrationTitle')}</h3>
+            <p>{t('monitoringMigrationHint')}</p>
+            <ul className="list-inside list-disc">
+              <li>{t('monitoringMigrationIntervals', { intervals: migration.intervals.join(', ') })}</li>
+              <li>{t('monitoringMigrationEnabled', { count: migration.enabledCount, total: migration.modelCount })}</li>
+              <li>{t('monitoringMigrationPublic', { count: migration.publicCount, total: migration.modelCount })}</li>
+            </ul>
+            <Checkbox name="confirmMonitoringMigration" size="sm" isSelected={monitoringConfirmed} isDisabled={busy} onValueChange={setMonitoringConfirmed}>
+              <span className="text-[12.5px]">{t('monitoringMigrationConfirm')}</span>
+            </Checkbox>
+          </section>
+        ) : null}
+
+        <Section title={t('sectionSchedule')} hint={t('channelMonitoringHint')}>
+          <div className="flex flex-col gap-2">
+            <span className="text-[12.5px] text-[var(--polaris-ink-2)]">{t('intervalPresets')}</span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('intervalPresets')}>
+              {INTERVAL_PRESETS.map((seconds) => (
+                <button
+                  key={seconds}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={intervalSec === seconds}
+                  onClick={() => setIntervalValue(String(seconds))}
+                  className={clsx(
+                    'h-7 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-60',
+                    intervalSec === seconds
+                      ? 'border-[var(--polaris-ink)] bg-[var(--polaris-ink)] text-[var(--polaris-canvas)]'
+                      : 'border-[var(--polaris-line)] bg-[var(--polaris-card)] text-[var(--polaris-ink-2)] hover:border-[var(--polaris-line-strong)]',
+                  )}
+                >
+                  {seconds % 3600 === 0 ? t('presetHours', { n: seconds / 3600 }) : t('presetMinutes', { n: seconds / 60 })}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Input label={t('interval')} name="intervalSec" type="number" value={interval} onValueChange={setIntervalValue} min={60} max={86400} step={1} isRequired isDisabled={busy} isInvalid={interval !== '' && !intervalValid} errorMessage={t('invalidChannelInterval')} />
+          <p className="text-[12px] leading-5 text-[var(--polaris-ink-3)]">{t('channelEstimateModels', { count: modelCount })}</p>
+          <p className="rounded-xl bg-[var(--polaris-well)] px-3.5 py-2.5 text-[12.5px] leading-5 text-[var(--polaris-ink-2)]">
+            {t('dailyEstimate', { count: format.number(daily), month: format.number(daily * 30) })}
+          </p>
+        </Section>
+
+        <Section title={t('sectionDelivery')}>
+          <div className="flex flex-col divide-y divide-[var(--polaris-line-soft)] rounded-xl border border-[var(--polaris-line)] bg-[var(--polaris-card)]">
+            <div className="flex items-center gap-3 px-3.5 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-medium text-[var(--polaris-ink)]">{t('enabled')}</span>
+                <span className="block text-[12px] text-[var(--polaris-ink-3)]">{t('enabledHint')}</span>
+              </span>
+              <Switch size="sm" name="enabled" aria-label={t('enabled')} isSelected={enabled} onValueChange={setEnabled} isDisabled={busy} />
+            </div>
+            <div className="flex items-center gap-3 px-3.5 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-medium text-[var(--polaris-ink)]">{t('makePublic')}</span>
+                <span className="block text-[12px] text-[var(--polaris-ink-3)]">{t('publicHint')}</span>
+              </span>
+              <Switch size="sm" name="isPublic" aria-label={t('makePublic')} isSelected={isPublic} onValueChange={setIsPublic} isDisabled={busy} />
+            </div>
+          </div>
+
+        </Section>
+
         <Section title={t('notifications')}>
           <NotificationPolicyControl enabled={notificationEnabled} ids={notificationIds} onChange={(enabled, ids) => { setNotificationEnabled(enabled); setNotificationIds(ids); }} context={{ monitorType: 'ai', aiChannelId: current?.id }} disabled={busy} onValidityChange={setNotificationValid} />
         </Section>
@@ -391,20 +487,17 @@ export function ModelEditor({
   const [jsonSchema, setJsonSchema] = useState(source?.request?.jsonSchema ? JSON.stringify(source.request.jsonSchema, null, 2) : '');
   const [inputPrice, setInputPrice] = useState(source?.inputPricePerMillion != null ? String(source.inputPricePerMillion) : '');
   const [outputPrice, setOutputPrice] = useState(source?.outputPricePerMillion != null ? String(source.outputPricePerMillion) : '');
-  const [interval, setIntervalValue] = useState(String(source?.intervalSec ?? 300));
   const [timeout, setTimeoutValue] = useState(String((source?.timeoutMs ?? 30000) / 1000));
-  const [enabled, setEnabled] = useState(source?.enabled ?? true);
-  const [isPublic, setIsPublic] = useState(source?.isPublic ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const inFlight = useRef(false);
 
   const embeddingsSupported = supportsEmbeddings(channel.protocol);
-  const intervalSec = Number(interval);
+  const intervalSec = channel.intervalSec;
+  const enabled = channel.enabled;
   const timeoutSec = Number(timeout);
   const timingValid = Number.isInteger(intervalSec) && intervalSec >= 60 && intervalSec <= 86400 && Number.isInteger(timeoutSec) && timeoutSec >= 1 && timeoutSec <= 60 && timeoutSec < intervalSec;
-  const daily = Number.isInteger(intervalSec) && intervalSec >= 60 ? Math.ceil(86400 / intervalSec) : 0;
   const parsedInputPrice = parsePriceInput(inputPrice);
   const parsedOutputPrice = parsePriceInput(outputPrice);
   const requestChanged =
@@ -466,10 +559,7 @@ export function ModelEditor({
       setJsonSchema(latest.request.jsonSchema ? JSON.stringify(latest.request.jsonSchema, null, 2) : '');
       setInputPrice(latest.inputPricePerMillion != null ? String(latest.inputPricePerMillion) : '');
       setOutputPrice(latest.outputPricePerMillion != null ? String(latest.outputPricePerMillion) : '');
-      setIntervalValue(String(latest.intervalSec));
       setTimeoutValue(String(latest.timeoutMs / 1000));
-      setEnabled(latest.enabled);
-      setIsPublic(latest.isPublic);
       setError('');
       setConflict(false);
     } catch (reason) {
@@ -510,10 +600,7 @@ export function ModelEditor({
       channelId: channel.id,
       name: name.trim() || modelId.trim(),
       modelId: modelId.trim(),
-      intervalSec,
       timeoutMs: timeoutSec * 1000,
-      enabled,
-      isPublic,
       ...pricingPatch,
       request: built.request,
     };
@@ -583,31 +670,7 @@ export function ModelEditor({
           />
         </Section>
 
-        <Section title={t('sectionSchedule')}>
-          <div className="flex flex-col gap-2">
-            <span className="text-[12.5px] text-[var(--polaris-ink-2)]">{t('intervalPresets')}</span>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('intervalPresets')}>
-              {INTERVAL_PRESETS.map((seconds) => (
-                <button
-                  key={seconds}
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={intervalSec === seconds}
-                  onClick={() => setIntervalValue(String(seconds))}
-                  className={clsx(
-                    'h-7 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-60',
-                    intervalSec === seconds
-                      ? 'border-[var(--polaris-ink)] bg-[var(--polaris-ink)] text-[var(--polaris-canvas)]'
-                      : 'border-[var(--polaris-line)] bg-[var(--polaris-card)] text-[var(--polaris-ink-2)] hover:border-[var(--polaris-line-strong)]',
-                  )}
-                >
-                  {seconds % 3600 === 0 ? t('presetHours', { n: seconds / 3600 }) : t('presetMinutes', { n: seconds / 60 })}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Input label={t('interval')} name="intervalSec" type="number" value={interval} onValueChange={setIntervalValue} min={60} max={86400} step={1} isRequired isDisabled={busy} />
+        <Section title={t('timeout')} hint={t('channelMonitoringInherited')}>
             <Input
               label={t('timeout')}
               name="timeoutSec"
@@ -615,17 +678,13 @@ export function ModelEditor({
               value={timeout}
               onValueChange={setTimeoutValue}
               min={1}
-              max={60}
+              max={Math.min(60, channel.intervalSec - 1)}
               step={1}
               isRequired
               isDisabled={busy}
-              isInvalid={timeout !== '' && interval !== '' && !timingValid}
+              isInvalid={timeout !== '' && !timingValid}
               errorMessage={t('invalidTiming')}
             />
-          </div>
-          <p className="rounded-xl bg-[var(--polaris-well)] px-3.5 py-2.5 text-[12.5px] leading-5 text-[var(--polaris-ink-2)]">
-            {t('dailyEstimate', { count: format.number(daily), month: format.number(daily * 30) })}
-          </p>
         </Section>
 
         <Section title={t('sectionRequest')} hint={t('paidHint')}>
@@ -793,26 +852,6 @@ export function ModelEditor({
               <p className="text-[12px] text-[var(--polaris-ink-3)]">{t(!enabled ? 'costPausedHint' : 'costUnconfiguredHint')}</p>
             )}
           </div>
-        </Section>
-
-        <Section title={t('sectionDelivery')}>
-          <div className="flex flex-col divide-y divide-[var(--polaris-line-soft)] rounded-xl border border-[var(--polaris-line)] bg-[var(--polaris-card)]">
-            <div className="flex items-center gap-3 px-3.5 py-3">
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium text-[var(--polaris-ink)]">{t('enabled')}</span>
-                <span className="block text-[12px] text-[var(--polaris-ink-3)]">{t('enabledHint')}</span>
-              </span>
-              <Switch size="sm" aria-label={t('enabled')} isSelected={enabled} onValueChange={setEnabled} isDisabled={busy} />
-            </div>
-            <div className="flex items-center gap-3 px-3.5 py-3">
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium text-[var(--polaris-ink)]">{t('makePublic')}</span>
-                <span className="block text-[12px] text-[var(--polaris-ink-3)]">{t('publicHint')}</span>
-              </span>
-              <Switch size="sm" aria-label={t('makePublic')} isSelected={isPublic} onValueChange={setIsPublic} isDisabled={busy} />
-            </div>
-          </div>
-
         </Section>
 
         <FormError error={error} conflict={conflict} reload={() => void reload()} />

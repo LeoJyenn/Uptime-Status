@@ -196,7 +196,9 @@ func TestOpenStoreDoesNotRewriteExistingDocuments(t *testing.T) {
 				t.Fatal(err)
 			}
 			rows := map[string]Object{
-				"ai_channel": {"id": "fixture", "revision": "channel-revision"},
+				// Use the current channel schema: legacy monitoring adoption is
+				// covered separately by TestAIChannelMonitoringDocumentMigration.
+				"ai_channel": {"id": "fixture", "revision": "channel-revision", "intervalSec": 300, "enabled": true, "isPublic": false},
 				"ai_model":   {"id": "fixture", "revision": "model-revision"},
 				"agent":      {"id": "fixture", "name": "Host"},
 				"machine":    {"ipv4": "192.0.2.1"},

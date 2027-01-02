@@ -32,7 +32,7 @@ func runtimeFixture(t *testing.T, s *testServer) (func(string) Object, func(Obje
 		return object(result["channel"])
 	}
 	createModel := func(channel Object, name string, extra Object) Object {
-		input := Object{"channelId": channel["id"], "name": name, "modelId": name, "timeoutMs": 1000}
+		input := Object{"channelId": channel["id"], "name": name, "modelId": name, "timeoutMs": 1000, "request": fixtureAINonStreamingRequest()}
 		for key, value := range extra {
 			input[key] = value
 		}
@@ -232,11 +232,11 @@ func runRuntimeScheduling(t *testing.T, s *testServer) {
 	active, _ = s.app.store.get(ctx, "ai_model", str(active, "id"))
 	force(str(active, "id"))
 	mutation = func() {
-		input := clone(active)
+		input := clone(newChannel)
 		input["enabled"] = false
-		code, result := s.request(t, "PUT", "/api/admin/ai/models/"+str(active, "id"), input, true)
+		code, result := s.request(t, "PUT", "/api/admin/ai/channels/"+str(newChannel, "id"), input, true)
 		expectStatus(t, code, 200, result)
-		active = object(result["model"])
+		newChannel = object(result["channel"])
 	}
 	s.app.aiCycle(ctx, true)
 	before := calls.Load()
@@ -345,7 +345,7 @@ func TestAIRuntimeNotificationsAndHistory(t *testing.T) {
 	if err := s.app.store.put(ctx, "ai_channel", str(channel, "id"), savedChannel); err != nil {
 		t.Fatal(err)
 	}
-	model := createModel(channel, "notify", Object{})
+	model := createModel(channel, "notify", Object{"request": defaultAIRequest()})
 	if err := s.app.store.put(ctx, "config", "settings", Object{"maintenance.enabled": true, "monitor.defaultRetries": 3}); err != nil {
 		t.Fatal(err)
 	}
@@ -420,11 +420,12 @@ func TestAIRuntimeNotificationsAndHistory(t *testing.T) {
 	if len(array(result["models"])) != 0 {
 		t.Fatal("private model public")
 	}
-	input := clone(model)
+	input := clone(channel)
 	input["isPublic"] = true
-	code, result = s.request(t, "PUT", "/api/admin/ai/models/"+str(model, "id"), input, true)
+	input["notificationChannelIds"] = []string{"existing-channel"}
+	code, result = s.request(t, "PUT", "/api/admin/ai/channels/"+str(channel, "id"), input, true)
 	expectStatus(t, code, 200, result)
-	model = object(result["model"])
+	channel = object(result["channel"])
 	code, result = s.request(t, "GET", "/api/public/ai/models", nil, false)
 	expectStatus(t, code, 200, result)
 	if len(array(result["models"])) != 1 || strings.Contains(encode(result), "baseUrl") || strings.Contains(encode(result), "channelId") || strings.Contains(encode(result), "notificationChannelIds") {

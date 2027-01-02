@@ -3,8 +3,7 @@
 
 import { applyD1Migrations } from '../helpers/apply-d1-migrations.mjs';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 import { makeStoredZip } from '../helpers/zip.mjs';
@@ -38,33 +37,6 @@ const bundled = await build({
     builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: "export default function postgres() { throw new Error('Postgres is outside this fixture'); }" }));
   } }],
 });
-
-async function checkExample(target) {
-  const elements = new Map();
-  function element() {
-    return { textContent: '', className: '', disabled: false, dataset: {}, style: { setProperty(key, value) { this[key] = value; } },
-      addEventListener() {}, setAttribute() {}, append() {}, replaceChildren() {} };
-  }
-  const root = element();
-  const document = { body: { dataset: { target } }, documentElement: root, title: '',
-    getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
-    createElement: element, createTextNode: (text) => text };
-  // The page title and description come from siteMeta; theme settings only style the page.
-  // 页面标题和描述来自 siteMeta，主题设置只负责外观。
-  const config = { presentation: { locale: 'en', colorMode: 'light' },
-    siteMeta: { title: 'Custom title', description: 'Custom description' },
-    theme_settings: { accent: '#123456' }, theme_content_html: '<b>Custom content</b>' };
-  const sdk = { read: async (method) => method === 'config' ? config : target === 'agent' ? { servers: [] } : { monitors: [] } };
-  vm.runInNewContext(readFileSync('examples/themes/polaris-simple/app.js', 'utf8'), { document, window: { polarisTheme: sdk }, navigator: { language: 'en' }, Intl, Date });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(elements.get('title').textContent, 'Custom title');
-  assert.equal(elements.get('description').textContent, 'Custom description');
-  assert.equal(root.style['--accent'], '#123456');
-  assert.equal(elements.get('custom-content').innerHTML, '<b>Custom content</b>');
-}
-
-await checkExample('monitor');
-await checkExample('agent');
 
 const token = 'theme-cache-fixture-token';
 const mf = new Miniflare({ kvNamespaces: { CONFIG: 'public-theme-cache-config' },

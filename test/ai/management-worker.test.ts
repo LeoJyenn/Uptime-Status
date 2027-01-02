@@ -12,8 +12,10 @@ import { AiStore } from '../../backends/worker/src/lib/ai/store';
 import { getDB } from '../../backends/worker/src/lib/db/factory';
 import { runTick } from '../../backends/worker/src/lib/jobs/tick';
 import { verifyProtocolUpgrade } from './protocol-upgrade';
+import { verifyChannelMonitoringUpgrade } from './channel-monitoring-upgrade';
 import { aiOptionsScenario } from './options-worker.test';
 import { aiChecksApiScenario } from './checks-api.test';
+import { channelMonitoringScenario } from './channel-monitoring-worker.test';
 import type { Env } from '../../backends/worker/src/types';
 import { hasScheduledAiCheck, type AiModelLive } from '../../shared/ai-management';
 
@@ -61,7 +63,9 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
     for (const path of ['/api/admin/ai/channels', '/api/admin/ai/models']) {
       for (const method of ['GET', 'POST', 'PUT', 'DELETE']) await expect(method, path + (method === 'PUT' || method === 'DELETE' ? '/missing' : ''), method === 'GET' ? undefined : {}, 401, 'unauthorized', 'none');
     }
-    assert.deepEqual((await expect('GET', '/api/admin/ai/channels', undefined, 200)).body, { channels: [] });
+    const emptyChannels = (await expect('GET', '/api/admin/ai/channels', undefined, 200)).body;
+    assert.deepEqual(emptyChannels.channels, []);
+    assert.equal(emptyChannels.sync.intervalSec, 1800); assert.equal(emptyChannels.sync.paused, false); assert.deepEqual(emptyChannels.sync.nextByChannel, {});
     const input = { name: 'Fixture channel', baseUrl: 'https://provider.example/custom%2Ftenant/v1/', protocol: 'openai', apiKey: expectedKey };
     await expect('POST', '/api/admin/ai/channels', { ...input, apiKey: undefined }, 400, 'api_key_required');
     await expect('POST', '/api/admin/ai/channels', { ...input, baseUrl: 'https://169.254.169.254/v1' }, 400, 'invalid_ai_url');
@@ -75,7 +79,8 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
     await assert.rejects(() => decryptAiCredential(stored, 'other-id', env.ADMIN_TOKEN), /ai_credential_decryption_failed/);
     await expect('POST', '/api/admin/ai/channels', input, 409, 'duplicate_channel_name');
     const read = (await expect('GET', channelPath, undefined, 200, undefined, 'cookie')).body.channel;
-    assert.deepEqual(Object.keys(read).sort(), ['id', 'name', 'baseUrl', 'protocol', 'hasApiKey', 'headerNames', 'headers', 'notificationChannelIds', 'notificationEnabled', 'revision', 'createdAt', 'updatedAt'].sort());
+    assert.deepEqual(Object.keys(read).sort(), ['id', 'name', 'baseUrl', 'protocol', 'hasApiKey', 'headerNames', 'headers', 'notificationChannelIds', 'notificationEnabled', 'intervalSec', 'enabled', 'isPublic', 'revision', 'createdAt', 'updatedAt'].sort());
+    assert.deepEqual([read.intervalSec, read.enabled, read.isPublic], [300, true, false]);
     const keep = { ...input, apiKey: undefined, revision: channel.revision };
     await expect('PUT', channelPath, keep, 403, 'invalid_origin', 'cookie', env, { origin: 'https://attacker.example' });
     const versions = await Promise.all([request('PUT', channelPath, keep), request('PUT', channelPath, keep)]);
@@ -102,8 +107,9 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
     model = (await expect('PUT', modelPath, { ...model, request: { ...model.request, stream: false } }, 200)).body.model;
     await expect('POST', '/api/admin/ai/models', { channelId: channel.id, name: 'Other', modelId: model.modelId }, 409, 'duplicate_model');
     await expect('POST', '/api/admin/ai/models', { channelId: channel.id, name: model.name, modelId: 'other' }, 409, 'duplicate_model');
-    await expect('PUT', modelPath, { ...model, enabled: 0 }, 400, 'invalid_request');
-    const updates = await Promise.all([request('PUT', modelPath, { ...model, enabled: false }), request('PUT', modelPath, { ...model, isPublic: true })]);
+    await expect('PUT', channelPath, { ...channel, enabled: 0 }, 400, 'invalid_request');
+    await expect('PUT', modelPath, { ...model, timeoutMs: 0 }, 400, 'invalid_request');
+    const updates = await Promise.all([request('PUT', modelPath, { ...model, name: 'CAS name A' }), request('PUT', modelPath, { ...model, name: 'CAS name B' })]);
     assert.deepEqual(updates.map(r => r.status).sort(), [200, 409]);
     model = updates.find(r => r.status === 200)!.body.model;
     await expect('POST', `${modelPath}/check`, { revision: model.revision, channelRevision: channel.revision }, 400, 'paid_confirmation_required');
@@ -142,11 +148,11 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
         if (init?.method !== 'GET') assert.deepEqual(JSON.parse(String(init?.body)), fixture.body);
         return Response.json(init?.method === 'GET' ? fixture.models : fixture.response);
       };
-      let native = (await expect('POST', '/api/admin/ai/channels', { ...input, name: fixture.protocol, baseUrl: 'https://provider.example/v1', apiKey: expectedKey, protocol: fixture.protocol }, 201)).body.channel;
+      let native = (await expect('POST', '/api/admin/ai/channels', { ...input, name: fixture.protocol, baseUrl: 'https://provider.example/v1', apiKey: expectedKey, protocol: fixture.protocol, isPublic: true }, 201)).body.channel;
       const nativePath = `/api/admin/ai/channels/${native.id}`;
       native = (await expect('PUT', nativePath, { ...native, name: `${fixture.protocol} edited` }, 200)).body.channel;
       assert.equal(native.protocol, fixture.protocol);
-      const nativeModel = (await expect('POST', '/api/admin/ai/models', { channelId: native.id, name: 'Native', modelId: 'fixture-model', isPublic: true, request: { prompt: 'Reply OK.', maxOutputTokens: 64, expectedText: '', stream: false } }, 201)).body.model;
+      const nativeModel = (await expect('POST', '/api/admin/ai/models', { channelId: native.id, name: 'Native', modelId: 'fixture-model', request: { prompt: 'Reply OK.', maxOutputTokens: 64, expectedText: '', stream: false } }, 201)).body.model;
       const publicPath = '/api/public/ai/models/' + nativeModel.id;
       assert.equal((await expect('GET', '/api/public/ai/models', undefined, 200, undefined, 'none')).body.models.length, 0);
       await expect('GET', publicPath, undefined, 404, 'not_found', 'none');
@@ -167,6 +173,7 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
     await expect('POST', '/api/admin/ai/channels', { ...input, protocol: 'unsupported' }, 400, 'invalid_request');
     await aiOptionsScenario(env);
     await aiChecksApiScenario(env);
+    await channelMonitoringScenario(env);
   } finally { globalThis.fetch = original; }
 }
 
@@ -194,7 +201,7 @@ export async function runD1() {
     const missing = await api.fetch(new Request('https://fixture.test/api/admin/ai/channels', { headers: { authorization: `Bearer ${env.ADMIN_TOKEN}` } }), env, { waitUntil() {} } as ExecutionContext);
     assert.equal(missing.status, 503); assert.equal((await missing.json() as { error: string }).error, 'ai_schema_required');
     for (const file of plan.filter(file => file.name >= '0045' && file.name < '0048')) await db.batch([db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(file.name), ...file.statements.map((s: string) => db.prepare(s))]);
-    await verifyProtocolUpgrade(new D1Adapter(db), () => bootstrapSchema(env).then(() => {}));
+    await verifyProtocolUpgrade(new D1Adapter(db), () => verifyChannelMonitoringUpgrade(new D1Adapter(db), () => bootstrapSchema(env).then(() => {}), env));
     assert.ok(await db.prepare("SELECT id FROM monitor_groups WHERE id='ai-upgrade-fixture'").first());
     await workerApiScenario(env, async id => (await db.prepare('SELECT credential_ciphertext FROM ai_channels WHERE id=?').bind(id).first<{ credential_ciphertext: string }>())!.credential_ciphertext);
     const cipher = await encryptAiCredential('fixture-rotation', 'channel-id', env.ADMIN_TOKEN);

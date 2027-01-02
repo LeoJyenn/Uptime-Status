@@ -44,7 +44,7 @@ func runAIChecksAPI(t *testing.T, s *testServer) {
 	}
 	channels := map[string]Object{}
 	for _, protocol := range []string{"openai", "openai_responses", "anthropic", "gemini"} {
-		channels[protocol] = object(req("POST", "/api/admin/ai/channels", Object{"name": "Checks " + protocol, "protocol": protocol, "baseUrl": "https://provider.example/v1", "apiKey": "fixture-check-api-key", "headers": Object{"x-check": "private-check-header"}}, 201)["channel"])
+		channels[protocol] = object(req("POST", "/api/admin/ai/channels", Object{"name": "Checks " + protocol, "protocol": protocol, "baseUrl": "https://provider.example/v1", "apiKey": "fixture-check-api-key", "headers": Object{"x-check": "private-check-header"}, "isPublic": true}, 201)["channel"])
 	}
 	for _, raw := range array(fixture["validation"]) {
 		row := object(raw)

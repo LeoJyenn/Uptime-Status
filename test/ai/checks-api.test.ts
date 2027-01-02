@@ -27,7 +27,7 @@ export async function aiChecksApiScenario(env: Env) {
   try {
     const channels = new Map<string, any>();
     for (const protocol of ['openai','openai_responses','anthropic','gemini']) {
-      const channel = (await request('POST','/api/admin/ai/channels',{name:`Checks ${protocol}`,protocol,baseUrl:'https://provider.example/v1',apiKey:'fixture-check-api-key',headers:{'x-check':'private-check-header'}},201)).channel;
+      const channel = (await request('POST','/api/admin/ai/channels',{name:`Checks ${protocol}`,protocol,baseUrl:'https://provider.example/v1',apiKey:'fixture-check-api-key',isPublic:true,headers:{'x-check':'private-check-header'}},201)).channel;
       channels.set(protocol,channel); created.push(channel.id);
     }
     for (const row of fixture.validation) {
@@ -37,7 +37,7 @@ export async function aiChecksApiScenario(env: Env) {
     for (const price of [-1,1000001,'2',true]) assert.equal((await request('POST','/api/admin/ai/models',{channelId:channels.get('openai').id,name:'bad-price',modelId:'bad-price',inputPricePerMillion:price},400)).error,'invalid_ai_pricing');
     for (const protocol of channels.keys()) {
       const channel=channels.get(protocol), row=fixture.streams.find((v:any)=>v.name===`${protocol}-chat-complete`);
-      let model=(await request('POST','/api/admin/ai/models',{channelId:channel.id,name:'Stream',modelId:'stream',isPublic:true,request:row.request,inputPricePerMillion:2,outputPricePerMillion:4},201)).model;
+      let model=(await request('POST','/api/admin/ai/models',{channelId:channel.id,name:'Stream',modelId:'stream',request:row.request,inputPricePerMillion:2,outputPricePerMillion:4},201)).model;
       const path=`/api/admin/ai/models/${model.id}`;
       assert.equal(model.costEstimate.basis,'estimated'); assert.equal(model.live.stream,true); assert.equal(model.live.ttftMs,null);
       globalThis.fetch=async()=>{

@@ -1,18 +1,16 @@
 import { TimedRefresh } from '@/components/status-page/RefreshControl';
 import { ApiError } from '@/api/errors';
 import { Drawer } from '@/components/ui/MotionOverlays';
-import { Button, Checkbox, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, Switch } from '@heroui/react';
+import { Button, Checkbox, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input } from '@heroui/react';
 import clsx from 'clsx';
 import { RefreshCw, Search } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { useFormatter, useTranslations } from 'use-intl';
+import { useTranslations } from 'use-intl';
 import type { AiChannel, AiModel } from '../../../../shared/ai-management';
 import { DEFAULT_AI_REQUEST } from '../../../../shared/ai-request';
 import { ProtocolChip } from './AiParts';
 import { aiApi, useRemoteModels } from './api';
 import { useAiError } from './useAiError';
-
-const INTERVALS = [60, 300, 900, 1800, 3600];
 
 /** Why the list could not be read, with the upstream outcome when the server says it. / 无法读取列表的原因；服务端提供上游结果时一并说明。 */
 function useRemoteError() {
@@ -37,15 +35,11 @@ function useRemoteError() {
 export function ImportModels({ channel, existing, onClose, onAdded }: { channel: AiChannel; existing: AiModel[]; onClose: () => void; onAdded: (added: AiModel[]) => void }) {
   const t = useTranslations('admin.ai');
   const action = useTranslations('admin.action');
-  const format = useFormatter();
   const describe = useAiError();
   const remoteError = useRemoteError();
   const remote = useRemoteModels(channel, true);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [interval, setIntervalSec] = useState(300);
-  const [enabled, setEnabled] = useState(true);
-  const [isPublic, setIsPublic] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [failures, setFailures] = useState<Array<{ id: string; reason: string }>>([]);
   const running = useRef(false);
@@ -56,7 +50,6 @@ export function ImportModels({ channel, existing, onClose, onAdded }: { channel:
   const available = list.filter((item) => !taken.has(item.id));
   const allPicked = available.length > 0 && available.every((item) => picked.has(item.id));
   const busy = progress !== null;
-  const daily = Math.ceil(86400 / interval) * picked.size;
 
   const toggle = (ids: string[], on: boolean) =>
     setPicked((previous) => {
@@ -80,10 +73,7 @@ export function ImportModels({ channel, existing, onClose, onAdded }: { channel:
           channelId: channel.id,
           name: names.get(id) || id,
           modelId: id,
-          intervalSec: interval,
-          timeoutMs: Math.min(30_000, (interval - 1) * 1000),
-          enabled,
-          isPublic,
+          timeoutMs: Math.min(30_000, (channel.intervalSec - 1) * 1000),
           request: DEFAULT_AI_REQUEST,
         });
         added.push(model);
@@ -181,35 +171,7 @@ export function ImportModels({ channel, existing, onClose, onAdded }: { channel:
           ) : null}
 
           <section className="flex flex-col gap-3 border-t border-[var(--polaris-line-soft)] pt-5">
-            <h3 className="text-[13px] font-semibold text-[var(--polaris-ink)]">{t('importSettings')}</h3>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('intervalPresets')}>
-              {INTERVALS.map((seconds) => (
-                <button
-                  key={seconds}
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={interval === seconds}
-                  onClick={() => setIntervalSec(seconds)}
-                  className={clsx(
-                    'h-7 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-60',
-                    interval === seconds ? 'border-[var(--polaris-ink)] bg-[var(--polaris-ink)] text-[var(--polaris-canvas)]' : 'border-[var(--polaris-line)] bg-[var(--polaris-card)] text-[var(--polaris-ink-2)] hover:border-[var(--polaris-line-strong)]',
-                  )}
-                >
-                  {seconds % 3600 === 0 ? t('presetHours', { n: seconds / 3600 }) : t('presetMinutes', { n: seconds / 60 })}
-                </button>
-              ))}
-            </div>
-            <Switch size="sm" isSelected={enabled} isDisabled={busy} onValueChange={setEnabled}>
-              {t('enabled')}
-            </Switch>
-            <Switch size="sm" isSelected={isPublic} isDisabled={busy} onValueChange={setIsPublic}>
-              {t('makePublic')}
-            </Switch>
-            {picked.size ? (
-              <p className="rounded-xl bg-[var(--polaris-well)] px-3.5 py-2.5 text-[12.5px] leading-5 text-[var(--polaris-ink-2)]">
-                {t('importEstimate', { count: picked.size, daily: format.number(daily) })}
-              </p>
-            ) : null}
+            <p className="text-[12.5px] leading-5 text-[var(--polaris-ink-3)]">{t('channelMonitoringInherited')}</p>
             {failures.length ? (
               <p role="alert" className="text-[12.5px] text-danger-600">
                 {t('importFailed', { count: failures.length })}

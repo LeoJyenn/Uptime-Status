@@ -12,6 +12,11 @@ export interface AiChannel {
   headerNames: string[];
   notificationChannelIds: string[];
   notificationEnabled: boolean;
+  /** Authoritative monitoring settings; pending legacy migrations expose conservative candidates. */
+  intervalSec: number;
+  enabled: boolean;
+  isPublic: boolean;
+  monitoringMigration?: { modelCount: number; intervals: number[]; enabledCount: number; publicCount: number };
   revision: string;
   createdAt: number;
   updatedAt: number;
@@ -25,6 +30,12 @@ export interface AiChannelInput {
   headers?: Record<string, string>;
   notificationChannelIds?: string[];
   notificationEnabled?: boolean;
+  /** Omitted values preserve existing settings; create defaults to 300 / true / false. */
+  intervalSec?: number;
+  enabled?: boolean;
+  isPublic?: boolean;
+  /** Required with all three settings to unify mixed legacy model settings. */
+  confirmMonitoringMigration?: boolean;
 }
 
 export interface AiChannelDetails extends AiChannel {
@@ -40,10 +51,11 @@ export interface AiModel extends AiPricing {
   channelName: string;
   name: string;
   modelId: string;
-  intervalSec: number;
+  /** Read-only effective channel value (legacy snapshot only while migration is pending). */
+  readonly intervalSec: number;
   timeoutMs: number;
-  enabled: boolean;
-  isPublic: boolean;
+  readonly enabled: boolean;
+  readonly isPublic: boolean;
   revision: string;
   createdAt: number;
   updatedAt: number;
@@ -61,10 +73,7 @@ export interface AiModelInput extends AiPricing {
   channelId: string;
   name: string;
   modelId: string;
-  intervalSec?: number;
   timeoutMs?: number;
-  enabled?: boolean;
-  isPublic?: boolean;
   request?: AiRequestOptions;
 }
 

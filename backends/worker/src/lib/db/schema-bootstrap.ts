@@ -758,4 +758,13 @@ export const BOOTSTRAP_FILES: readonly BootstrapFile[] = [
       "CREATE INDEX IF NOT EXISTS idx_agent_commands_terminal ON agent_commands(queued_at) WHERE state IN ('completed', 'expired')",
     ],
   },
+  {
+    name: "0076_ai_channel_monitoring.sql",
+    statements: [
+      "ALTER TABLE ai_channels ADD COLUMN interval_sec INTEGER CHECK (interval_sec BETWEEN 60 AND 86400)",
+      "ALTER TABLE ai_channels ADD COLUMN enabled INTEGER CHECK (enabled IN (0, 1))",
+      "ALTER TABLE ai_channels ADD COLUMN is_public INTEGER CHECK (is_public IN (0, 1))\n  CONSTRAINT ai_channels_monitoring_complete CHECK (\n    (interval_sec IS NULL AND enabled IS NULL AND is_public IS NULL)\n    OR (interval_sec IS NOT NULL AND enabled IS NOT NULL AND is_public IS NOT NULL)\n  )",
+      "UPDATE ai_channels\nSET interval_sec = COALESCE((SELECT MAX(m.interval_sec) FROM ai_models m WHERE m.channel_id = ai_channels.id), 300),\n    enabled = COALESCE((SELECT MAX(m.enabled) FROM ai_models m WHERE m.channel_id = ai_channels.id), 1),\n    is_public = COALESCE((SELECT MAX(m.is_public) FROM ai_models m WHERE m.channel_id = ai_channels.id), 0)\nWHERE NOT EXISTS (SELECT 1 FROM ai_models m WHERE m.channel_id = ai_channels.id)\n   OR (SELECT COUNT(DISTINCT m.interval_sec) FROM ai_models m WHERE m.channel_id = ai_channels.id) = 1\n  AND (SELECT COUNT(DISTINCT m.enabled) FROM ai_models m WHERE m.channel_id = ai_channels.id) = 1\n  AND (SELECT COUNT(DISTINCT m.is_public) FROM ai_models m WHERE m.channel_id = ai_channels.id) = 1",
+    ],
+  },
 ];

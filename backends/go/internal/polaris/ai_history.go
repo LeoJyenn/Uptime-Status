@@ -89,6 +89,9 @@ func publicAIModel(view Object) Object {
 	return Object{"id": view["id"], "name": view["name"], "channel": Object{"id": view["channelId"], "name": view["channelName"]}, "intervalSec": view["intervalSec"], "checkType": view["checkType"], "stream": view["stream"], "live": view["live"], "recent": view["recent"]}
 }
 func (a *App) aiPublicPage(r *http.Request) error {
+	if err := a.ensureAIMonitoring(r.Context()); err != nil {
+		return failure("ai_storage_unavailable", 503)
+	}
 	kind, enabled, configured, _, err := a.pageContext(r)
 	if err != nil {
 		return err
@@ -132,18 +135,12 @@ func (a *App) aiHistoryRoutes() {
 			return failure("ai_storage_unavailable", 503)
 		}
 		views := []Object{}
-		public := []Object{}
-		for _, model := range models {
-			if boolean(model["enabled"]) && boolean(model["isPublic"]) {
-				public = append(public, model)
-			}
-		}
-		modelViews, err := a.aiModelViews(r.Context(), public)
+		modelViews, err := a.aiModelViews(r.Context(), models)
 		if err != nil {
 			return failure("ai_storage_unavailable", 503)
 		}
 		for _, view := range modelViews {
-			if aiModelReady(view) {
+			if boolean(view["isPublic"]) && aiModelReady(view) {
 				views = append(views, publicAIModel(view))
 			}
 		}
@@ -163,14 +160,14 @@ func (a *App) aiHistoryRoutes() {
 			if err != nil {
 				return failure("ai_storage_unavailable", 503)
 			}
-			if model == nil || !boolean(model["enabled"]) || !boolean(model["isPublic"]) {
+			if model == nil {
 				return failure("not_found", 404)
 			}
 			view, err := a.aiModelView(r.Context(), model)
 			if err != nil {
 				return failure("ai_storage_unavailable", 503)
 			}
-			if !aiModelReady(view) {
+			if !boolean(view["isPublic"]) || !aiModelReady(view) {
 				return failure("not_found", 404)
 			}
 			if history {

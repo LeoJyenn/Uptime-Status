@@ -230,7 +230,7 @@ export async function retryPending(env: Env, now: number, budget?: ExternalReque
       const pg = db.type === 'postgres';
       let current: { revision: string; channel_revision: string; enabled: number; notification_channel_ids: string; notification_enabled: number; channel_id: string } | null;
       try { current = await db.queryOne(
-        `SELECT m.check_revision AS revision,m.enabled,m.channel_id,c.notification_channel_ids,c.notification_enabled,c.check_revision AS channel_revision FROM ai_models m JOIN ai_channels c ON c.id=m.channel_id WHERE m.id=${pg ? '$1' : '?'}`, [payload.event.aiModelId]);
+        `SELECT m.check_revision AS revision,COALESCE(c.enabled,m.enabled) AS enabled,m.channel_id,c.notification_channel_ids,c.notification_enabled,c.check_revision AS channel_revision FROM ai_models m JOIN ai_channels c ON c.id=m.channel_id WHERE m.id=${pg ? '$1' : '?'}`, [payload.event.aiModelId]);
       } catch { console.warn(JSON.stringify({event:'notify_ai_source_unavailable'})); return; }
       validAi = Boolean(current?.enabled && current.revision === payload.event.aiRevision && current.channel_revision === payload.event.aiChannelRevision);
       if (current) {

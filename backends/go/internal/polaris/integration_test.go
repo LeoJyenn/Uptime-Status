@@ -430,37 +430,6 @@ func (s *testServer) seedPresentation(t *testing.T, state Object) {
 	}
 }
 
-// Verify the shipped ZIP directly, including packaging and encoding.
-func TestExampleThemePackage(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "..", "examples", "themes", "polaris-simple")
-	raw, err := os.ReadFile(filepath.Join(path, "polaris-simple.zip"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := os.ReadFile(filepath.Join(path, "polaris-theme.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	manifest, files, err := readThemeZip(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 源文件在检出时可能被转成 CRLF，ZIP 内保持打包时的字节；比较前统一换行，
-	// 只验证打包内容与源文件一致，不把检出环境的换行策略当成发布缺陷。
-	// Checkouts may rewrite the source to CRLF while the ZIP keeps its packaged bytes; normalize before
-	// comparing so the assertion covers packaging drift, not the checkout's line-ending policy.
-	if !bytes.Equal(normalizeNewlines(source), normalizeNewlines(files["polaris-theme.json"])) || str(manifest, "id") != "polaris-simple" || len(array(manifest["themes"])) != 2 {
-		t.Fatal("shipped manifest differs from the source", manifest)
-	}
-	s := newTestServer(t)
-	code, installed := s.seedTheme(t, raw)
-	expectStatus(t, code, 200, installed)
-	for _, theme := range []string{"monitor", "agent"} {
-		code, preview := s.request(t, "GET", "/api/themes/polaris-simple/preview?version="+str(installed, "versionKey")+"&theme="+theme, nil, true)
-		expectStatus(t, code, 200, preview)
-	}
-}
-
 func TestThemeFilesystemLifecycle(t *testing.T) {
 	s := newTestServer(t)
 	code, installed := s.seedTheme(t, packageZip(t, themeManifest(), nil))

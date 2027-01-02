@@ -30,7 +30,7 @@ try {
     } }],
   });
   execFileSync(process.execPath, [outfile], { stdio: 'inherit', windowsHide: true, env: { ...process.env, AI_TEST_DRIVER: 'postgres', AI_TEST_PG_PORT: String(port),AI_TEST_COPY_ONLY:process.argv.includes('--copy-only')?'true':'' } });
-  if(!queue)execFileSync('go', ['-C', 'backends/go', 'test', './internal/polaris', '-run', subscriptions?'^TestSubscriptionPostgres$':runtime?'^TestAIRuntimePostgres$':'^TestAIManagementPostgres$', '-count=1', '-v'], {
+  if(!queue && !process.argv.includes('--worker-only'))execFileSync('go', ['-C', 'backends/go', 'test', './internal/polaris', '-run', subscriptions?'^TestSubscriptionPostgres$':runtime?'^TestAIRuntimePostgres$':'^TestAIManagementPostgres$', '-count=1', '-v'], {
     stdio: 'inherit', windowsHide: true, env: { ...process.env, POLARIS_TEST_POSTGRES_URL: `postgres://postgres@127.0.0.1:${port}/postgres?sslmode=disable` },
   });
 } finally {

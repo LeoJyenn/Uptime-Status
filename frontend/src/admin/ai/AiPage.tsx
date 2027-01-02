@@ -28,7 +28,7 @@ import { ImportModels } from './AiImport';
 import { AiModelList } from './AiModels';
 import { AiOverview } from './AiOverview';
 import { aiApi, syncAllChannels, useAiData } from './api';
-import { BULK_PATCH, bulkTargets, manualResult, modelUpdate, type AiBucket, type AiBulkOp, type AiSort, type ManualResults } from './presentation';
+import { bulkTargets, manualResult, type AiBucket, type AiBulkOp, type AiSort, type ManualResults } from './presentation';
 import { useAiError } from './useAiError';
 
 type Confirmation =
@@ -205,13 +205,6 @@ export function AiPage() {
     toast.info(t(paused ? 'syncPaused' : 'syncResumed'));
   });
 
-  const patchModel = (model: AiModel, patch: Partial<Pick<AiModel, 'enabled' | 'isPublic'>>, message: string) =>
-    void run(`model:${model.id}`, async () => {
-      const { model: saved } = await aiApi.updateModel(model.id, modelUpdate(model, patch));
-      await replaceModel(saved);
-      toast.success(message);
-    });
-
   /** One request per model, so a conflict on one does not undo the rest. / 每个模型单独请求，一个冲突不会影响其余模型。 */
   const runBulk = (op: AiBulkOp, models: AiModel[]) =>
     run('bulk', async () => {
@@ -220,8 +213,7 @@ export function AiPage() {
       setBulkProgress({ done: 0, total: targets.length });
       for (const [index, model] of targets.entries()) {
         try {
-          if (op === 'delete') await aiApi.remove('models', model.id, model.revision);
-          else await replaceModel((await aiApi.updateModel(model.id, modelUpdate(model, BULK_PATCH[op]))).model);
+          await aiApi.remove('models', model.id, model.revision);
         } catch {
           failedById.set(model.id, model.name);
         }
@@ -241,7 +233,6 @@ export function AiPage() {
 
   const bulk = (op: AiBulkOp, models: AiModel[]) => {
     if (op === 'delete') openConfirm({ kind: 'bulkDelete', models });
-    else void runBulk(op, models);
   };
 
   const confirm = () => {
@@ -475,8 +466,6 @@ export function AiPage() {
                           setTemplate(model);
                           setEditingModel(null);
                         }}
-                        onToggle={(model) => patchModel(model, { enabled: !model.enabled }, t(model.enabled ? 'pausedToast' : 'resumedToast'))}
-                        onTogglePublic={(model) => patchModel(model, { isPublic: !model.isPublic }, t(model.isPublic ? 'privateToast' : 'publicToast'))}
                         onDelete={(model) => openConfirm({ kind: 'models', model })}
                       />
                     ) : (
@@ -494,7 +483,7 @@ export function AiPage() {
       </div>
 
       {!revoked && editingChannel !== undefined ? (
-        <ChannelEditor channel={editingChannel} onClose={() => setEditingChannel(undefined)} onSaved={savedChannel} />
+        <ChannelEditor channel={editingChannel} models={data?.models ?? []} onClose={() => setEditingChannel(undefined)} onSaved={savedChannel} />
       ) : null}
       {!revoked && editingModel !== undefined && editorChannel ? (
         <ModelEditor

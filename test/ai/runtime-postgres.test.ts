@@ -3,6 +3,7 @@ import postgres from 'postgres';
 import { Miniflare } from 'miniflare';
 import { readFileSync,readdirSync } from 'node:fs';
 import { PostgresAdapter } from '../../backends/worker/src/lib/db/postgres';
+import { withDBScope } from '../../backends/worker/src/lib/db/factory';
 import { runtimeScenario } from './runtime-worker.test';
 import { migrateDataWithConnection } from '../../backends/worker/src/lib/db/data-migration';
 import { BOOTSTRAP_FILES } from '../../backends/worker/src/lib/db/schema-bootstrap';
@@ -21,14 +22,15 @@ try{
     for(const file of readdirSync('database/schema/postgres').filter(file=>file.endsWith('.postgres.sql')).sort()){
       await sql.unsafe(readFileSync(`database/schema/postgres/${file}`,'utf8'));await sql`INSERT INTO schema_migrations(name,applied_at) VALUES(${file},1)`;
     }
-    const db=new PostgresAdapter(url);try{if(process.env.AI_TEST_COPY_ONLY!=='true')await runtimeScenario({DATABASE_TYPE:'postgres',DATABASE_URL:url,CONFIG:await mf.getKVNamespace('CONFIG'),ADMIN_TOKEN:'fixture-runtime-material'} as Env,db);}finally{await db.close();}
+    const db=new PostgresAdapter(url);try{if(process.env.AI_TEST_COPY_ONLY!=='true')await withDBScope({DATABASE_TYPE:'postgres',DATABASE_URL:url,CONFIG:await mf.getKVNamespace('CONFIG'),ADMIN_TOKEN:'fixture-runtime-material'} as Env, scopedEnv => runtimeScenario(scopedEnv,db));}finally{await db.close();}
   }finally{await sql.end();}
   const migrationName=`ai_copy_${crypto.randomUUID().replaceAll('-','')}`;await admin.unsafe(`CREATE DATABASE ${migrationName}`);
   const target=postgres(base.replace('/postgres?',`/${migrationName}?`),{max:1,onnotice(){}});
   try{
     const source=await mf.getD1Database('DB');for(const file of BOOTSTRAP_FILES)if(file.statements.length)await source.batch(file.statements.map(statement=>source.prepare(statement)));
-    const sourceStore=new AiStore(new D1Adapter(source)),channel=await sourceStore.saveChannel({name:'Migration fixture',baseUrl:'https://provider.example/v1',protocol:'openai',apiKey:'fixture-migration-key'},'fixture-migration-material');
-    await sourceStore.saveModel({channelId:channel.id,name:'Migration model',modelId:'migration-model',enabled:true,isPublic:false,intervalSec:300,timeoutMs:1000});
+    const sourceStore=new AiStore(new D1Adapter(source)),channel=await sourceStore.saveChannel({name:'Migration fixture',baseUrl:'https://provider.example/v1',protocol:'openai',apiKey:'fixture-migration-key',enabled:true,isPublic:false,intervalSec:300},'fixture-migration-material');
+    const copiedModel=await sourceStore.saveModel({channelId:channel.id,name:'Migration model',modelId:'migration-model',timeoutMs:1000});
+    assert.deepEqual([copiedModel.intervalSec,copiedModel.enabled,copiedModel.isPublic],[300,true,false]);
     await migrateDataWithConnection(source,target,true);
     const [row]=await target`SELECT credential_ciphertext FROM ai_channels WHERE id=${channel.id}`;assert.equal(await decryptAiCredential(row.credential_ciphertext,channel.id,'fixture-migration-material'),'fixture-migration-key');
     assert.equal((await target`SELECT id FROM ai_runtime`).length,1);assert.equal((await target`SELECT id FROM ai_models`).length,1);

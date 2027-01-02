@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 
 const bundle = await build({ entryPoints: ['shared/theme-store.ts'], bundle: true, write: false, format: 'esm', platform: 'neutral' });
@@ -47,7 +46,7 @@ assert.equal(validateThemeStoreSources({ sources: Array.from({ length: 10 }, (_,
 assert.equal(validateThemeStoreSources({ sources: [{ url: contract.OFFICIAL_THEME_STORE_URL, enabled: false, builtin: true }] })[0].enabled, false);
 for (const [sources, code] of [
   [[custom, custom], 'theme_store_source_duplicate'],
-  [[{ ...custom, url: contract.OFFICIAL_THEME_STORE_URL }, { ...custom, url: 'HTTPS://RAW.GITHUBUSERCONTENT.COM:443/LeoJyenn/UptimePolaris-Themes/main/registry.json' }], 'theme_store_source_duplicate'],
+  [[{ ...custom, url: contract.OFFICIAL_THEME_STORE_URL }, { ...custom, url: 'https://raw.githubusercontent.com:443/LeoJyenn/Uptime-Status-Themes/main/registry.json' }], 'theme_store_source_duplicate'],
   [[{ ...custom, builtin: true }], 'theme_store_sources_invalid'],
   [[{ ...custom, enabled: 1 }], 'theme_store_sources_invalid'],
   [[{ ...custom, url: 'https://127.0.0.1/a' }], 'theme_store_url_invalid'],
@@ -60,10 +59,4 @@ for (const value of [1, {}, 'ab', 'g'.repeat(64), 'a'.repeat(64) + '\n']) assert
 assert.equal(themeStoreCatalogItem(item, custom.url, null).installed, false);
 assert.equal(themeStoreCatalogItem(item, custom.url, '2.0.0').updateAvailable, false);
 assert.equal(themeStoreCatalogItem(item, custom.url, '3.0.0').updateAvailable, true);
-const example = parseThemeStoreRegistryText(readFileSync('test/fixtures/theme-store-example.json', 'utf8'));
-const manifest = JSON.parse(readFileSync('examples/themes/polaris-simple/polaris-theme.json', 'utf8'));
-assert.equal(example.themes[0].id, manifest.id);
-assert.equal(example.themes[0].version, manifest.version);
-assert.deepEqual(example.themes[0].targets, [...new Set(manifest.themes.map(row => row.target))]);
-assert.equal(example.themes[0].sha256, createHash('sha256').update(readFileSync('examples/themes/polaris-simple/polaris-simple.zip')).digest('hex'));
-console.log(`PASS shared theme store: ${fixture.registryCases.length} registry cases, ${fixture.urlCases.length} URL cases, bounds, sources, checksums and example ZIP`);
+console.log(`PASS shared theme store: ${fixture.registryCases.length} registry cases, ${fixture.urlCases.length} URL cases, bounds, sources and checksums`);

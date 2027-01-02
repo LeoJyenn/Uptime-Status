@@ -75,7 +75,7 @@ export interface AiChannelSyncResult { added: string[]; removed: string[]; remov
 async function syncOneChannel(env: Env, now: number, ensureOwned: () => Promise<void>, budget: ExternalRequestBudget | undefined,
   store: AiStore, channel: ChannelRow, existing: AiModel[], state: AiRuntimeState, force: boolean): Promise<AiChannelSyncResult> {
   const none = (outcome: string, statusCode = 0): AiChannelSyncResult => ({ added: [], removed: [], removedIds: [], outcome, statusCode });
-  if (!force && existing.length && !existing.some(model => model.enabled)) return none('skipped_disabled');
+  if (!force && (channel.enabled === 0 || existing.length && !existing.some(model => model.enabled))) return none('skipped_disabled');
   const entry = state.channels[channel.id];
   if (!force && entry?.nextSyncAt && entry.nextSyncAt > now) return none('skipped_due');
   const markSynced = () => {
@@ -110,8 +110,7 @@ async function syncOneChannel(env: Env, now: number, ensureOwned: () => Promise<
     const name = remote.name && !takenNames.has(remote.name) ? remote.name : remote.id;
     if (takenNames.has(name)) continue;
     try {
-      await store.saveModel({ channelId: channel.id, name, modelId: remote.id, intervalSec: 300, timeoutMs: 30000,
-        enabled: true, isPublic: existing[0]?.isPublic ?? true, request: DEFAULT_AI_REQUEST });
+      await store.saveModel({ channelId: channel.id, name, modelId: remote.id, timeoutMs: 30000, request: DEFAULT_AI_REQUEST });
       takenNames.add(name); added.push(remote.id);
     } catch (error) { if (aiStorageError(error, true).code !== 'duplicate_model') throw error; }
   }
@@ -217,6 +216,9 @@ async function run(env: Env, now: number, owner: string, ensureOwned: () => Prom
       catch { skip(entry, model, 'credential_unavailable', now+model.intervalSec); continue; }
       await ensureOwned();
       if (!(await loadPresentation(env)).config.aiEnabled) return;
+      // Recheck authoritative settings immediately before dispatch, not only when the tick/queue loaded.
+      const current = await db.queryOne<{ revision: string; channel_revision: string; enabled: number }>(store.sql('SELECT m.revision,c.revision AS channel_revision,COALESCE(c.enabled,m.enabled) AS enabled FROM ai_models m JOIN ai_channels c ON c.id=m.channel_id WHERE m.id=?'), [model.id]);
+      if (!current || current.enabled !== 1 || current.revision !== model.revision || current.channel_revision !== channel.revision) throw new Error('ai_configuration_changed');
       slots--;
       let result;
       try { result = await probeAiModel({ protocol: channel.protocol, baseUrl: channel.base_url, headers, apiKey, model: model.modelId, request: model.request, timeoutMs: model.timeoutMs }, budget); }
@@ -257,7 +259,7 @@ async function run(env: Env, now: number, owner: string, ensureOwned: () => Prom
     const versions = snapshots.map(({model,channel}) => ({id:model.id,revision:model.revision,channelRevision:channel.revision}));
     writes.push({ sql: `UPDATE ai_runtime SET json=CASE WHEN revision=? AND NOT EXISTS (
       SELECT 1 FROM json_each(?) s LEFT JOIN ai_models m ON m.id=json_extract(s.value,'$.id') LEFT JOIN ai_channels c ON c.id=m.channel_id
-      WHERE m.id IS NULL OR m.revision<>json_extract(s.value,'$.revision') OR c.id IS NULL OR c.revision<>json_extract(s.value,'$.channelRevision') OR m.enabled<>1
+      WHERE m.id IS NULL OR m.revision<>json_extract(s.value,'$.revision') OR c.id IS NULL OR c.revision<>json_extract(s.value,'$.channelRevision') OR COALESCE(c.enabled,m.enabled)<>1
       ) THEN ? ELSE NULL END,revision=? WHERE id=1`, params: [stored.revision, JSON.stringify(versions), JSON.stringify(state), crypto.randomUUID()] });
     if(options.batch)options.batch.writes.push(...writes);
     else await commitTickWrites(db, owner, Math.floor(Date.now()/1000), writes);
@@ -266,7 +268,7 @@ async function run(env: Env, now: number, owner: string, ensureOwned: () => Prom
       const lease = await tx.queryOne<{ owner: string; lease_until: number }>('SELECT owner,lease_until FROM cron_tick_lease WHERE id=1 FOR UPDATE');
       if (lease?.owner !== owner || Number(lease.lease_until) <= Math.floor(Date.now()/1000)) throw new TickLeaseLost();
       for (const { model, channel } of snapshots) {
-        const current = await tx.queryOne('SELECT m.id FROM ai_models m JOIN ai_channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.revision=$2 AND c.revision=$3 AND m.enabled=1 FOR SHARE OF m,c', [model.id, model.revision, channel.revision]);
+        const current = await tx.queryOne('SELECT m.id FROM ai_models m JOIN ai_channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.revision=$2 AND c.revision=$3 AND COALESCE(c.enabled,m.enabled)=1 FOR SHARE OF m,c', [model.id, model.revision, channel.revision]);
         if (!current) throw new Error('ai_configuration_changed');
       }
       const runtime = await tx.queryOne<{ revision: string }>('SELECT revision FROM ai_runtime WHERE id=1 FOR UPDATE');

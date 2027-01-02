@@ -8,6 +8,8 @@ import { PostgresAdapter } from '../../backends/worker/src/lib/db/postgres';
 import { api } from '../../backends/worker/src/api';
 import type { Env } from '../../backends/worker/src/types';
 import { verifyProtocolUpgrade } from './protocol-upgrade';
+import { verifyChannelMonitoringUpgrade } from './channel-monitoring-upgrade';
+import { verifyPostgresChannelTransactions } from './channel-postgres-transactions';
 
 const port = Number(process.env.AI_TEST_PG_PORT);
 assert.ok(Number.isInteger(port) && port > 0);
@@ -38,14 +40,14 @@ try {
               await tx`INSERT INTO schema_migrations(name,applied_at) VALUES(${file},1)`;
             }
           });
-          await verifyProtocolUpgrade(adapter, async () => {
+          await verifyProtocolUpgrade(adapter, async () => verifyChannelMonitoringUpgrade(adapter, async () => {
             await sql.begin(async tx => {
               for (const file of files.filter(file => file >= '0029')) {
                 await tx.unsafe(readFileSync(`database/schema/postgres/${file}`, 'utf8'));
                 await tx`INSERT INTO schema_migrations(name,applied_at) VALUES(${file},1)`;
               }
             });
-          });
+          }, { DATABASE_TYPE: 'postgres', DATABASE_URL: url, CONFIG: await mf.getKVNamespace('CONFIG'), ADMIN_TOKEN: 'fixture-ai-installation-key' } as Env));
           assert.equal((await sql`SELECT id FROM monitor_groups WHERE id='retained'`).length, 1);
         }
         assert.deepEqual(await new AiStore(adapter).channels(), []);
@@ -54,6 +56,7 @@ try {
         const env = { DATABASE_TYPE: 'postgres', DATABASE_URL: url, CONFIG: await mf.getKVNamespace('CONFIG'), ADMIN_TOKEN: 'fixture-ai-installation-key', PBKDF2_ITERATIONS: '5000', UPTIME: { writeDataPoint() {} } } as Env;
         await workerApiScenario(env, async id => (await sql`SELECT credential_ciphertext FROM ai_channels WHERE id=${id}`)[0].credential_ciphertext);
       }
+      if (fresh) await verifyPostgresChannelTransactions(url);
       console.log(`PASS AI Worker PostgreSQL ${fresh ? 'fresh schema' : 'upgrade and complete management API contract'}`);
     } finally { await sql.end(); }
   }

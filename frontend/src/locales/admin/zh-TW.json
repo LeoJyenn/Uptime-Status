@@ -2549,7 +2549,7 @@
       "latency": "耗時由高到低"
     },
     "importModels": "從渠道匯入",
-    "importHint": "讀取渠道的模型清單，選取後以相同設定批次新增。匯入後每個模型都會依排程發出實際呼叫。",
+    "importHint": "讀取渠道的模型清單，選擇要新增的模型。新模型自動跟隨渠道的檢查間隔、監控啟用及公開設定；啟用監控後會按計劃發起真實呼叫。",
     "remoteLoading": "正在讀取渠道模型…",
     "remoteUnsupported": "目前版本暫不支援讀取渠道模型清單，請手動新增。",
     "searchRemote": "搜尋模型 ID",
@@ -2627,7 +2627,20 @@
     "layoutBlockMarkdown": "Markdown 說明",
     "layoutBlockHtml": "自訂 HTML",
     "layoutBlockDivider": "分隔線",
-    "layoutPreviewModelsSlot": "進入任一通道後，模型管理表格將依此處順序顯示。"
+    "layoutPreviewModelsSlot": "進入任一通道後，模型管理表格將依此處順序顯示。",
+    "channelMonitoringHint": "檢查間隔、監控啟用及公開設定統一套用於此渠道全部現有及日後新增模型。暫停監控不會改變公開開關，各模型的健康結果仍獨立記錄。",
+    "channelMonitoringInherited": "檢查間隔、監控啟用及公開狀態跟隨渠道及其後續變更，請在渠道編輯中修改。",
+    "channelEstimateModels": "按此渠道目前全部 {count} 個模型及所選監控啟用狀態預估總呼叫次數；日後新增模型亦會跟隨這些設定。",
+    "channelMonitoringSummary": "{interval} · {state} · {visibility}",
+    "invalidChannelInterval": "檢查間隔須為 60 至 86400 之間的整數秒。",
+    "monitoringMigrationTitle": "確認統一渠道監控設定",
+    "monitoringMigrationHint": "現有模型的監控設定不一致，下方以最長現有間隔及保守開關值作為候選。請檢查並明確確認後再儲存；確認儲存前不會變更這些設定。",
+    "monitoringMigrationIntervals": "現有檢查間隔（秒）：{intervals}",
+    "monitoringMigrationEnabled": "已啟用監控：{count}/{total}",
+    "monitoringMigrationPublic": "已公開：{count}/{total}",
+    "monitoringMigrationConfirm": "將這些設定統一套用於此渠道全部現有及日後新增模型",
+    "monitoringMigrationRequired": "請明確確認將所選設定套用於全部現有及日後新增模型後再儲存。",
+    "monitoringMigrationPending": "監控設定存在差異，請編輯渠道檢查並確認"
   },
   "checkQueue": {
     "title": "Queue 分批檢查",

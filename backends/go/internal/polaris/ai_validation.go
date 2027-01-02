@@ -119,6 +119,29 @@ func aiChannelInput(b Object, create bool) (Object, error) {
 		return nil, failure("invalid_request", 400)
 	}
 	input := Object{"name": name, "baseUrl": b["baseUrl"], "protocol": b["protocol"]}
+	for field, def := range (Object{"intervalSec": 300, "enabled": true, "isPublic": false}) {
+		value, present := b[field]
+		if !present {
+			if create {
+				input[field] = def
+			}
+			continue
+		}
+		if field == "intervalSec" {
+			n, ok := aiStrictNumber(value)
+			if !ok || n != float64(int64(n)) || n < 60 || n > 86400 {
+				return nil, failure("invalid_request", 400)
+			}
+		} else if _, ok := value.(bool); !ok {
+			return nil, failure("invalid_request", 400)
+		}
+		input[field] = value
+	}
+	if value, present := b["confirmMonitoringMigration"]; present {
+		if _, ok := value.(bool); !ok {
+			return nil, failure("invalid_request", 400)
+		}
+	}
 	value, present := b["apiKey"]
 	if !present && create {
 		return nil, failure("api_key_required", 400)
@@ -166,26 +189,17 @@ func aiModelInput(b Object, create bool) (Object, error) {
 		}
 		input[field] = value
 	}
-	for field, def := range (Object{"intervalSec": 300, "timeoutMs": 30000, "enabled": true, "isPublic": false}) {
-		value, present := b[field]
-		if !present && create {
-			value = def
-		}
-		if field == "enabled" || field == "isPublic" {
-			if _, ok := value.(bool); !ok {
-				return nil, failure("invalid_request", 400)
-			}
-		} else {
-			n := number(value)
-			if n != float64(int64(n)) || n == 0 {
-				return nil, failure("invalid_request", 400)
-			}
-			if _, ok := value.(string); ok {
-				return nil, failure("invalid_request", 400)
-			}
-		}
-		input[field] = value
+	// Legacy interval/enabled/public input is intentionally ignored, including
+	// malformed values. Monitoring belongs exclusively to the channel.
+	value, present := b["timeoutMs"]
+	if !present && create {
+		value = 30000
 	}
+	timeout, ok := aiStrictNumber(value)
+	if !ok || timeout != float64(int64(timeout)) || timeout < 1000 || timeout > 60000 {
+		return nil, failure("invalid_request", 400)
+	}
+	input["timeoutMs"] = value
 	if raw, present := b["request"]; present {
 		request, err := aiRequest(raw)
 		if err != nil {
@@ -195,7 +209,6 @@ func aiModelInput(b Object, create bool) (Object, error) {
 	} else if create {
 		input["request"] = defaultAIRequest()
 	}
-	interval, timeout := integer(input, "intervalSec"), integer(input, "timeoutMs")
 	for _, key := range []string{"inputPricePerMillion", "outputPricePerMillion"} {
 		if value, present := b[key]; present {
 			if value != nil {
@@ -206,9 +219,6 @@ func aiModelInput(b Object, create bool) (Object, error) {
 			}
 			input[key] = value
 		}
-	}
-	if interval < 60 || interval > 86400 || timeout < 1000 || timeout > 60000 || timeout >= interval*1000 {
-		return nil, failure("invalid_request", 400)
 	}
 
 	return input, nil

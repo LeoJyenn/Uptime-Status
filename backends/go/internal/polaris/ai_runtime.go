@@ -66,6 +66,7 @@ func aiInferFailure(entry Object) {
 }
 
 func aiLiveView(model, channel, previous Object, now int64) Object {
+	model = aiEffectiveModel(model, channel)
 	entry := aiRuntimeEntry(model, channel, previous)
 	// Match aiLive: only a provider backoff extends freshness, never a skipped probe.
 	interval := integer(model, "intervalSec")
@@ -112,6 +113,7 @@ func (a *App) aiModelView(ctx context.Context, model Object) (Object, error) {
 	return aiModelViewWithLive(model, channel, live, time.Now().Unix()), nil
 }
 func aiModelViewWithLive(model, channel, live Object, now int64) Object {
+	model = aiEffectiveModel(model, channel)
 	view := aiView("models", model)
 	view["channelName"] = channel["name"]
 	view["live"] = aiLiveView(model, channel, live, now)
@@ -129,6 +131,9 @@ func aiModelViewWithLive(model, channel, live Object, now int64) Object {
 	return view
 }
 func (a *App) aiModelViews(ctx context.Context, models []Object) ([]Object, error) {
+	if err := a.ensureAIMonitoring(ctx); err != nil {
+		return nil, err
+	}
 	channels, err := a.store.list(ctx, "ai_channel")
 	if err != nil {
 		return nil, err
@@ -177,6 +182,9 @@ func aiRemoveModel(tx *transaction, id string) error {
 }
 
 func (a *App) aiCycle(ctx context.Context, wait bool) {
+	if err := a.ensureAIMonitoring(ctx); err != nil {
+		return
+	}
 	enabled, enabledErr := a.aiEnabled(ctx)
 	if enabledErr != nil || !enabled {
 		return
@@ -202,6 +210,7 @@ func (a *App) aiCycle(ctx context.Context, wait bool) {
 	for _, channel := range channels {
 		candidates := []Object{}
 		for _, model := range models {
+			model = aiEffectiveModel(model, channel)
 			if boolean(model["enabled"]) && model["channelId"] == channel["id"] {
 				entry := liveByModel[str(model, "id")]
 				if entry != nil && entry["revision"] == model["checkRevision"] && entry["channelRevision"] == channel["checkRevision"] && integer(entry, "nextCheckAt") > now && !boolean(entry["alertPending"]) {
@@ -297,7 +306,7 @@ func aiGuard(tx *transaction, model, channel Object, owner string) error {
 	if err != nil {
 		return err
 	}
-	if current == nil || parent == nil || !boolean(current["enabled"]) || current["revision"] != model["revision"] || parent["revision"] != channel["revision"] {
+	if current == nil || parent == nil || !boolean(aiEffectiveModel(current, parent)["enabled"]) || current["revision"] != model["revision"] || parent["revision"] != channel["revision"] {
 		return failure("revision_conflict", 409)
 	}
 	return nil
@@ -336,6 +345,7 @@ func aiNextCheckAt(now, delay int64) int64 {
 	return now + delay
 }
 func (a *App) aiAlert(tx *transaction, model, channel, entry Object, suppressed bool, now int64) error {
+	model = aiEffectiveModel(model, channel)
 	if suppressed || !boolean(entry["alertPending"]) || integer(entry, "checkedAt") == 0 || now > integer(entry, "checkedAt")+integer(model, "intervalSec")*2 {
 		return nil
 	}
@@ -374,6 +384,7 @@ func captureAIRecovery(entry Object, now int64) {
 }
 
 func (a *App) executeAI(ctx context.Context, model, channel Object, owner string) error {
+	model = aiEffectiveModel(model, channel)
 	if enabled, err := a.aiEnabled(ctx); err != nil || !enabled {
 		return err
 	}
@@ -430,6 +441,10 @@ func (a *App) executeAI(ctx context.Context, model, channel Object, owner string
 			entry["lastAttemptAt"], entry["skipReason"], entry["nextCheckAt"] = now, "credential_unavailable", now+integer(model, "intervalSec")
 			return tx.put("ai_live", str(model, "id"), entry)
 		})
+	}
+	// Revalidate after asynchronous credential reads and before any paid I/O.
+	if err = a.store.mutate(ctx, func(tx *transaction) error { return aiGuard(tx, model, channel, owner) }); err != nil {
+		return err
 	}
 	result := probeAIModel(ctx, aiProbeConfig{Headers: headers, Request: aiModelRequestOptions(model), Protocol: str(channel, "protocol"), BaseURL: str(channel, "baseUrl"), APIKey: apiKey, Model: str(model, "modelId"), TimeoutMS: integer(model, "timeoutMs")}, a.aiClient)
 	if ctx.Err() != nil {
@@ -567,14 +582,14 @@ func (a *App) aiNotificationCurrent(ctx context.Context, event Object, channelID
 	if err != nil {
 		return false, err
 	}
-	if model == nil || !boolean(model["enabled"]) || model["checkRevision"] != event["aiRevision"] {
+	if model == nil || model["checkRevision"] != event["aiRevision"] {
 		return false, nil
 	}
 	channel, err := a.store.get(ctx, "ai_channel", str(model, "channelId"))
 	if err != nil {
 		return false, err
 	}
-	if channel == nil || channel["checkRevision"] != event["aiChannelRevision"] {
+	if channel == nil || !boolean(aiEffectiveModel(model, channel)["enabled"]) || channel["checkRevision"] != event["aiChannelRevision"] {
 		return false, nil
 	}
 	notification, err := a.store.get(ctx, "notification", channelID)

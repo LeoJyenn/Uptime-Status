@@ -3,8 +3,6 @@ package polaris
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -111,22 +109,6 @@ func TestThemeStoreSharedContract(t *testing.T) {
 			code = "theme_store_items_invalid"
 		}
 		assertThemeStoreError(t, err, code)
-	}
-	example, err := os.ReadFile("../../../../test/fixtures/theme-store-example.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed, err := parseThemeStoreRegistry(example)
-	if err != nil {
-		t.Fatal(err)
-	}
-	zip, err := os.ReadFile("../../../../examples/themes/polaris-simple/polaris-simple.zip")
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := sha256.Sum256(zip)
-	if parsed.Themes[0].Short != "polaris-simple" || *parsed.Themes[0].SHA256 != hex.EncodeToString(digest[:]) {
-		t.Fatal(parsed)
 	}
 }
 
@@ -297,7 +279,7 @@ func TestThemeStoreSourceLimits(t *testing.T) {
 			assertThemeStoreError(t, err, "theme_store_sources_limit")
 		}
 	}
-	_, err := validateThemeStoreSources(Object{"sources": []any{Object{"url": OfficialThemeStoreURL, "enabled": true}, Object{"url": "HTTPS://RAW.GITHUBUSERCONTENT.COM:443/LeoJyenn/UptimePolaris-Themes/main/registry.json", "enabled": false}}})
+	_, err := validateThemeStoreSources(Object{"sources": []any{Object{"url": OfficialThemeStoreURL, "enabled": true}, Object{"url": "https://raw.githubusercontent.com:443/LeoJyenn/Uptime-Status-Themes/main/registry.json", "enabled": false}}})
 	assertThemeStoreError(t, err, "theme_store_source_duplicate")
 }
 

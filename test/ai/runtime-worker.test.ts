@@ -57,7 +57,7 @@ export async function runtimeScenario(env: Env, db: DBAdapter) {
   };
   const expect=async(method:string,path:string,input:unknown,code=200)=>{const result=await request(method,path,input);assert.equal(result.status,code,JSON.stringify(result.body));return result.body;};
   const model=async(id:string)=>store.model(id);
-  const createChannel=async(name:string)=>(await expect('POST','/api/admin/ai/channels',{name,baseUrl:'https://provider.example/custom/v1',protocol:'openai',apiKey:'fixture-runtime-key'},201)).channel;
+  const createChannel=async(name:string,extra={})=>(await expect('POST','/api/admin/ai/channels',{name,baseUrl:'https://provider.example/custom/v1',protocol:'openai',apiKey:'fixture-runtime-key',...extra},201)).channel;
   const createModel=async(channelId:string,name:string,extra={})=>(await expect('POST','/api/admin/ai/models',{channelId,name,modelId:name,timeoutMs:1000,request:{prompt:'Reply OK.',maxOutputTokens:64,expectedText:'',stream:false},...extra},201)).model;
   const direct=async(budget=new ExternalRequestBudget(),override=env,reset=true)=>{
     const owner=crypto.randomUUID();await db.execute(sql('UPDATE cron_tick_lease SET owner=?,lease_until=? WHERE id=1'),[owner,clock+120]);
@@ -78,7 +78,7 @@ export async function runtimeScenario(env: Env, db: DBAdapter) {
   };
   try {
     assert.equal((await db.query<any>('SELECT id FROM monitors')).length,0);
-    const channel=await createChannel('Scheduled');let first=await createModel(channel.id,'first',{isPublic:true});
+    const channel=await createChannel('Scheduled',{isPublic:true});let first=await createModel(channel.id,'first');
     assert.equal(first.live.freshness,'never_checked');assert.equal(first.live.availabilityPct,null);
     assert.equal((await runTick(env,clock)).status,'completed');assert.equal(providerCalls,1);
     first=await model(first.id);assert.equal(first.live.total,1);assert.equal(first.live.ok,1);assert.equal(first.live.checkedAt,clock);assert.equal(first.live.outcome,'ok');assert.equal(ae.length,1);
@@ -102,7 +102,7 @@ export async function runtimeScenario(env: Env, db: DBAdapter) {
     await force(concurrent.id);clock+=60;mutate=async()=>{active=(await expect('PUT',`/api/admin/ai/channels/${active.id}`,{name:active.name,baseUrl:active.baseUrl,protocol:'openai',revision:active.revision,headers:{'x-fixture':'changed'}})).channel;};
     await runTick(env,clock);assert.equal((await model(concurrent.id)).live.freshness,'configuration_changed');
     clock+=60;await runTick(env,clock);concurrent=await model(concurrent.id);
-    await expect('PUT',`/api/admin/ai/models/${concurrent.id}`,{...concurrent,enabled:false});clock+=60;const pausedCalls=providerCalls;await runTick(env,clock);assert.equal(providerCalls,pausedCalls);
+    active=(await expect('PUT',`/api/admin/ai/channels/${active.id}`,{...active,enabled:false})).channel;clock+=60;const pausedCalls=providerCalls;await runTick(env,clock);assert.equal(providerCalls,pausedCalls);
     assert.equal((await model(concurrent.id)).live.freshness,'paused');
     const budgetChannel=await createChannel('Budget');const budgetModel=await createModel(budgetChannel.id,'budget');
     const exhausted=new ExternalRequestBudget();while(exhausted.remaining)exhausted.reserve();clock+=60;await direct(exhausted);
@@ -154,8 +154,8 @@ export async function runtimeScenario(env: Env, db: DBAdapter) {
     const fenceChannel=await createChannel('Lease fence'),fenced=await createModel(fenceChannel.id,'fenced');clock+=60;mutateModel='fenced';mutate=async()=>{await db.execute(sql('UPDATE cron_tick_lease SET owner=?,lease_until=? WHERE id=1'),['other-owner',clock+120]);};
     await assert.rejects(()=>direct(),TickLeaseLost);assert.equal((await model(fenced.id)).live.total,0);
     // Auto-sync: upstream adds/removes are mirrored; failure and empty lists delete nothing.
-    const syncChannel=(await expect('POST','/api/admin/ai/channels',{name:'Sync',baseUrl:'https://sync.example/v1',protocol:'openai',apiKey:'fixture-runtime-key'},201)).channel,keep=await createModel(syncChannel.id,'keep',{isPublic:true});
-    // Sync inherits visibility from the oldest model; avoid a random UUID tie in the fixture.
+    const syncChannel=(await expect('POST','/api/admin/ai/channels',{name:'Sync',baseUrl:'https://sync.example/v1',protocol:'openai',apiKey:'fixture-runtime-key',isPublic:true},201)).channel,keep=await createModel(syncChannel.id,'keep');
+    // Discovery inherits channel monitoring rather than an arbitrary oldest model.
     clock++;
     const stale=await createModel(syncChannel.id,'stale');
     await db.execute(sql('INSERT INTO ai_daily(model_id,days_json) VALUES(?,?)'),[stale.id,'[]']);
@@ -236,7 +236,7 @@ export async function runtimeScenario(env: Env, db: DBAdapter) {
     for (const [code, outcome, wait] of [[401, 'authentication_failed', 0], [403, 'permission_denied', 0],
       [429, 'quota_exhausted', 0], [429, 'quota_exhausted', 1200]] as const) {
       const parent = await createChannel(`Retry ${code}-${wait}`);
-      const failed = await createModel(parent.id, 'retry', { intervalSec: 300 });
+      const failed = await createModel(parent.id, 'retry');
       const sibling = await createModel(parent.id, 'sibling');
       let recovered = false;
       globalThis.fetch = async (input, init) => {

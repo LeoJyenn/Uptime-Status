@@ -19,7 +19,7 @@ export async function aiOptionsScenario(env: Env) {
   };
   const expect = async (method: string, path: string, input: unknown, status = 200, host?: string) => { const result = await request(method, path, input, host); assert.equal(result.status, status, JSON.stringify(result.data)); return result.data; };
   try {
-    const input = { name: 'Custom options', baseUrl: 'https://provider.example/v1', protocol: 'openai', apiKey: 'options-fixture-key', headers: { 'CF-Access-Client-Secret': 'private-header-fixture' } };
+    const input = { name: 'Custom options', baseUrl: 'https://provider.example/v1', protocol: 'openai', apiKey: 'options-fixture-key', isPublic: true, headers: { 'CF-Access-Client-Secret': 'private-header-fixture' } };
     let channel = (await expect('POST', '/api/admin/ai/channels', input, 201)).channel;
     const path = `/api/admin/ai/channels/${channel.id}`;
     const stored = await store.channel(channel.id);
@@ -28,7 +28,7 @@ export async function aiOptionsScenario(env: Env) {
     assert.deepEqual(channel.headerNames, ['cf-access-client-secret']);
     channel = (await expect('PUT', path, { name: channel.name, baseUrl: channel.baseUrl, protocol: channel.protocol, revision: channel.revision })).channel;
     assert.equal((await store.channel(channel.id)).headers_ciphertext, stored.headers_ciphertext);
-    let model = (await expect('POST', '/api/admin/ai/models', { channelId: channel.id, name: 'Custom model', modelId: 'fixture', enabled: true, isPublic: true, request: { prompt: 'Return READY.', maxOutputTokens: 128, expectedText: 'READY' } }, 201)).model;
+    let model = (await expect('POST', '/api/admin/ai/models', { channelId: channel.id, name: 'Custom model', modelId: 'fixture', request: { prompt: 'Return READY.', maxOutputTokens: 128, expectedText: 'READY' } }, 201)).model;
     const modelPath = `/api/admin/ai/models/${model.id}`;
     globalThis.fetch = async (_url, init) => {
       calls++;

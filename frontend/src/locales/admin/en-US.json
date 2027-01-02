@@ -2549,7 +2549,7 @@
       "latency": "Slowest first"
     },
     "importModels": "Import from channel",
-    "importHint": "Reads the channel's model list. Pick models to add them with the same settings; each one then makes real calls on schedule.",
+    "importHint": "Read the channel model list and select models to add. New models automatically follow the channel interval, monitoring and visibility settings; enabled monitoring makes real calls on schedule.",
     "remoteLoading": "Reading the channel’s models…",
     "remoteUnsupported": "This version cannot read the channel’s model list yet. Add models by hand.",
     "searchRemote": "Search model ID",
@@ -2627,7 +2627,20 @@
     "layoutBlockMarkdown": "Markdown Block",
     "layoutBlockHtml": "Custom HTML",
     "layoutBlockDivider": "Divider",
-    "layoutPreviewModelsSlot": "The model table renders in this slot when viewing a channel."
+    "layoutPreviewModelsSlot": "The model table renders in this slot when viewing a channel.",
+    "channelMonitoringHint": "The interval, monitoring and visibility settings apply to all existing and future models in this channel. Pausing monitoring does not change the visibility setting; each model keeps its own health results.",
+    "channelMonitoringInherited": "The check interval, monitoring and visibility follow the channel, including future changes. Edit these settings in the channel editor.",
+    "channelEstimateModels": "Estimated total for all {count} current models in this channel, using the monitoring switch above. Future models will also follow these settings.",
+    "channelMonitoringSummary": "{interval} · {state} · {visibility}",
+    "invalidChannelInterval": "The interval must be a whole number of seconds from 60 to 86400.",
+    "monitoringMigrationTitle": "Confirm channel monitoring settings",
+    "monitoringMigrationHint": "Existing models have different monitoring settings. The longest existing interval and conservative switch values are suggested below. Review and explicitly confirm before saving; no settings change until then.",
+    "monitoringMigrationIntervals": "Existing intervals (seconds): {intervals}",
+    "monitoringMigrationEnabled": "Monitoring enabled: {count}/{total}",
+    "monitoringMigrationPublic": "Public: {count}/{total}",
+    "monitoringMigrationConfirm": "Apply these settings uniformly to all existing and future models in this channel",
+    "monitoringMigrationRequired": "Confirm applying the selected settings to all existing and future models before saving.",
+    "monitoringMigrationPending": "Monitoring settings differ — edit the channel to review and confirm"
   },
   "checkQueue": {
     "title": "Queue batching",

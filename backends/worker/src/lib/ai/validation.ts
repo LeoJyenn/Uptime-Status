@@ -59,18 +59,23 @@ export function channelInput(body: Record<string, unknown>, create: boolean): Ai
   const ids = body.notificationChannelIds === undefined ? undefined : notificationChannelIds(body.notificationChannelIds);
   if (ids === null) throw new AiError('invalid_request');
   if (body.notificationEnabled !== undefined && typeof body.notificationEnabled !== 'boolean') throw new AiError('invalid_request');
-  return { name, baseUrl: body.baseUrl as string, protocol: body.protocol, ...(apiKey === undefined ? {} : { apiKey }), ...(headers === undefined ? {} : { headers }), ...(ids === undefined ? {} : { notificationChannelIds: ids }), ...(body.notificationEnabled === undefined ? {} : { notificationEnabled: body.notificationEnabled as boolean }) };
+  const monitoring: Pick<AiChannelInput, 'intervalSec' | 'enabled' | 'isPublic' | 'confirmMonitoringMigration'> = {};
+  if (body.intervalSec !== undefined) {
+    if (!Number.isInteger(body.intervalSec) || (body.intervalSec as number) < 60 || (body.intervalSec as number) > 86400) throw new AiError('invalid_request');
+    monitoring.intervalSec = body.intervalSec as number;
+  }
+  for (const key of ['enabled', 'isPublic', 'confirmMonitoringMigration'] as const) if (body[key] !== undefined) {
+    if (typeof body[key] !== 'boolean') throw new AiError('invalid_request');
+    monitoring[key] = body[key];
+  }
+  return { ...monitoring, name, baseUrl: body.baseUrl as string, protocol: body.protocol, ...(apiKey === undefined ? {} : { apiKey }), ...(headers === undefined ? {} : { headers }), ...(ids === undefined ? {} : { notificationChannelIds: ids }), ...(body.notificationEnabled === undefined ? {} : { notificationEnabled: body.notificationEnabled as boolean }) };
 }
 
 export function modelInput(body: Record<string, unknown>, create: boolean): AiModelValues {
   const channelId = text(body.channelId, 64), name = text(body.name, 120), modelId = text(body.modelId, 200);
-  const intervalSec = create && body.intervalSec === undefined ? 300 : body.intervalSec;
+  // Legacy clients may still send monitoring fields. Ignore them: only the channel can set them.
   const timeoutMs = create && body.timeoutMs === undefined ? 30000 : body.timeoutMs;
-  const enabled = create && body.enabled === undefined ? true : body.enabled;
-  const isPublic = create && body.isPublic === undefined ? false : body.isPublic;
-  if (!Number.isInteger(intervalSec) || (intervalSec as number) < 60 || (intervalSec as number) > 86400 ||
-      !Number.isInteger(timeoutMs) || (timeoutMs as number) < 1000 || (timeoutMs as number) > 60000 ||
-      (timeoutMs as number) >= (intervalSec as number) * 1000 || typeof enabled !== 'boolean' || typeof isPublic !== 'boolean') throw new AiError('invalid_request');
+  if (!Number.isInteger(timeoutMs) || (timeoutMs as number) < 1000 || (timeoutMs as number) > 60000) throw new AiError('invalid_request');
   const checkError = aiCheckError(aiObjectValue(body.request) ?? {});
   if (checkError) throw new AiError(checkError);
   const request = body.request === undefined ? create ? DEFAULT_AI_REQUEST : undefined : parseAiRequest(body.request);
@@ -80,6 +85,6 @@ export function modelInput(body: Record<string, unknown>, create: boolean): AiMo
     if (!validAiPrice(body[key])) throw new AiError('invalid_ai_pricing');
     pricing[key] = body[key] as number | null;
   }
-  return { channelId, name, modelId, intervalSec: intervalSec as number, timeoutMs: timeoutMs as number, enabled, isPublic,
+  return { channelId, name, modelId, timeoutMs: timeoutMs as number,
     ...pricing, ...(request === undefined ? {} : { request }) };
 }

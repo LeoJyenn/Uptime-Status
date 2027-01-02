@@ -54,7 +54,8 @@ export async function queueScenario(env: Env, db: DBAdapter) {
       await db.execute(`DELETE FROM ${table}`);
     await db.execute("DELETE FROM live_state");
     await db.execute('DELETE FROM cron_tick_lease');
-    await db.execute(sql('UPDATE ai_runtime SET json=?,revision=? WHERE id=1'), ['{"models":{},"channels":{}}', crypto.randomUUID()]);
+    // Discovery runs on full cron ticks, not queue consumption; keep its requests out of this fixture.
+    await db.execute(sql('UPDATE ai_runtime SET json=?,revision=? WHERE id=1'), ['{"models":{},"channels":{},"syncPaused":true}', crypto.randomUUID()]);
     await db.execute(sql('UPDATE check_queue_control SET json=?,revision=? WHERE id=1'), [INITIAL_QUEUE_JSON, crypto.randomUUID()]);
     invalidateQueueCache(env);
     sent.length = 0;
@@ -68,8 +69,8 @@ export async function queueScenario(env: Env, db: DBAdapter) {
     invalidateConfig();
   };
   const native = async (id: string) => { await db.execute(sql('INSERT INTO monitors(id,name,type,target,interval_sec,timeout_ms,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)'), [id, id, 'http', 'https://native.example/check', 60, 1000, clock, clock]); invalidateConfig(); };
-  const channel = async (name = 'channel') => store.saveChannel({ name, baseUrl: 'https://provider.example/v1', protocol: 'openai', apiKey: 'fixture-queue-key' }, env.ADMIN_TOKEN);
-  const model = async (channelId: string, name: string, timeoutMs = 1000) => store.saveModel({ channelId, name, modelId: name, intervalSec: 300, timeoutMs, enabled: true, isPublic: false, notificationChannelIds: [] });
+  const channel = async (name = 'channel') => store.saveChannel({ name, baseUrl: 'https://provider.example/v1', protocol: 'openai', apiKey: 'fixture-queue-key', intervalSec: 300, enabled: true, isPublic: false }, env.ADMIN_TOKEN);
+  const model = async (channelId: string, name: string, timeoutMs = 1000) => store.saveModel({ channelId, name, modelId: name, timeoutMs, request: { prompt: 'Reply OK.', maxOutputTokens: 64, expectedText: '', stream: false } });
   const cronDone = async () => { await db.execute(sql('INSERT INTO cron_tick_lease(id,owner,lease_until,completed_minute) VALUES(1,NULL,0,?) ON CONFLICT(id) DO UPDATE SET owner=NULL,lease_until=0,completed_minute=excluded.completed_minute'), [Math.floor(clock / 60) * 60]); };
   const enqueue = async () => { await cronDone(); const lease = await withWriterLease(env, (owner, ensure) => enqueueDueChecks(env, clock, owner, ensure, new ExternalRequestBudget())); assert.equal(lease.acquired, true); };
   const consume = async (bodies: unknown[], override = env) => {
@@ -219,10 +220,10 @@ export async function queueScenario(env: Env, db: DBAdapter) {
     assert.equal((await store.model(em.id)).live.total, 0);
     assert.equal(Object.keys((await loadQueue(env)).state.pending).length, 0);
     await reset();
-    const pc = await channel(), pm = await model(pc.id, 'paused');
+    const pc = await channel(); await model(pc.id, 'paused');
     await control({ enabled: true });
     await enqueue();
-    await db.execute(sql('UPDATE ai_models SET enabled=0 WHERE id=?'), [pm.id]);
+    await db.execute(sql('UPDATE ai_channels SET enabled=0 WHERE id=?'), [pc.id]);
     await consume([sent[0]]);
     assert.equal(calls, 0);
     await reset();
@@ -310,7 +311,8 @@ export async function queueEdgeScenario(env: Env, db: DBAdapter) {
   const reset = async () => {
     for (const table of ['monitors', 'ai_models', 'ai_channels', 'pending_notifications', 'events', 'heartbeat_ring', 'live_state'])
       await db.execute(`DELETE FROM ${table}`);
-    await db.execute(sql('UPDATE ai_runtime SET json=?,revision=? WHERE id=1'), ['{"models":{},"channels":{}}', crypto.randomUUID()]);
+    // Discovery runs on full cron ticks, not queue consumption; keep its requests out of this fixture.
+    await db.execute(sql('UPDATE ai_runtime SET json=?,revision=? WHERE id=1'), ['{"models":{},"channels":{},"syncPaused":true}', crypto.randomUUID()]);
     await db.execute(sql('UPDATE check_queue_control SET json=?,revision=? WHERE id=1'), [JSON.stringify({ ...JSON.parse(INITIAL_QUEUE_JSON), enabled: true }), crypto.randomUUID()]);
     invalidateQueueCache(env);
     await db.execute(sql('INSERT INTO cron_tick_lease(id,owner,lease_until,completed_minute) VALUES(1,NULL,0,?) ON CONFLICT(id) DO UPDATE SET owner=NULL,lease_until=0,completed_minute=excluded.completed_minute'), [Math.floor(clock / 60) * 60]);
@@ -318,7 +320,7 @@ export async function queueEdgeScenario(env: Env, db: DBAdapter) {
     calls = 0;
     invalidateConfig();
   };
-  const seed = async () => { const channel = await store.saveChannel({ name: 'edge', baseUrl: 'https://provider.example/v1', protocol: 'openai', apiKey: 'fixture-edge-key' }, env.ADMIN_TOKEN); return store.saveModel({ channelId: channel.id, name: 'edge', modelId: 'edge', intervalSec: 300, timeoutMs: 1000, enabled: true, isPublic: false }); };
+  const seed = async () => { const channel = await store.saveChannel({ name: 'edge', baseUrl: 'https://provider.example/v1', protocol: 'openai', apiKey: 'fixture-edge-key', intervalSec: 300, enabled: true, isPublic: false }, env.ADMIN_TOKEN); return store.saveModel({ channelId: channel.id, name: 'edge', modelId: 'edge', timeoutMs: 1000, request: { prompt: 'Reply OK.', maxOutputTokens: 64, expectedText: '', stream: false } }); };
   const enqueue = () => withWriterLease(env, (owner, ensure) => enqueueDueChecks(env, clock, owner, ensure, new ExternalRequestBudget()));
   const consume = async (body: unknown, override = env) => { let acked = 0, retried = 0; await consumeCheckQueue({ queue: 'fixture', messages: [{ body, ack() { acked++; }, retry() { retried++; } }] } as any, override, ctx); return { acked, retried }; };
   globalThis.fetch = async (input) => { calls++; if (hold)
@@ -348,11 +350,12 @@ export async function queueEdgeScenario(env: Env, db: DBAdapter) {
     assert.equal((await store.model(concurrent.id)).live.total, 1);
     assert.equal(calls, 1);
     await reset();
-    let notifying = await seed();
+    const notifying = await seed();
     const response = await api.fetch(new Request('https://fixture.test/api/notifications', {method:'POST',headers:{authorization:`Bearer ${env.ADMIN_TOKEN}`,'content-type':'application/json'},body:JSON.stringify({name:'Queue existing notification',type:'webhook',config:{url:'https://notify.example/fixture'},active:1})}),env,ctx);
     assert.equal(response.status,201);
     const notification = (await response.json() as {id:string}).id;
-    notifying = await store.saveModel({...notifying,notificationChannelIds:[notification]},notifying.id,notifying.revision);
+    const notifyingChannel = await store.channel(notifying.channelId);
+    await store.saveChannel({ name: notifyingChannel.name, baseUrl: notifyingChannel.base_url, protocol: notifyingChannel.protocol, notificationChannelIds: [notification] }, env.ADMIN_TOKEN, notifyingChannel.id, notifyingChannel.revision);
     await writeSettings(env,{'monitor.defaultRetries':1});
     let notices=0;
     const savedFetch=globalThis.fetch;

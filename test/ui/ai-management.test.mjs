@@ -13,6 +13,9 @@ const find = (tree, predicate) => all(tree, predicate)[0];
 const byName = (tree, name) => find(tree, node => node.props.name === name);
 const button = (tree, label) => find(tree, node => node.type === 'Button' && text(node) === label);
 const tick = () => new Promise(resolve => setImmediate(resolve));
+const expand = node => !node || typeof node !== 'object' ? node : typeof node.type === 'function' ? expand(node.type(node.props)) : ({ ...node, props: { ...node.props, children: (node.props?.children ?? []).flat(Infinity).map(expand) } });
+const submit = render => find(render(), node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+const assertInheritsMonitoring = input => { for (const key of ['intervalSec', 'enabled', 'isPublic', 'confirmMonitoringMigration']) assert.equal(Object.hasOwn(input, key), false, `${key} belongs to the channel, not model writes`); };
 class ApiError extends Error { constructor(code, status = 400) { super(code); this.code = code; this.status = status; } }
 
 function load(file, modules) {
@@ -38,7 +41,7 @@ function harness(file, name, props, api, extra = {}) {
   });
   const Component = load(file, {
     react: { useState: initial => { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; }, useRef: initial => { const i = cursor++; return slots[i] ??= { current: initial }; }, useId: () => `fixture-${cursor++}`, useMemo: fn => fn(), useEffect: (fn, deps) => { const i=cursor++; if (!slots[i] || deps?.some((value,index)=>value!==slots[i][index])) { slots[i]=deps; effects.push(fn); } } },
-    'use-intl': { useTranslations: ns => Object.assign(key => `${ns}.${key}`, { has: () => true }), useFormatter: () => ({ dateTime: () => 'fixture time', number: value => String(value) }) },
+    'use-intl': { useTranslations: ns => Object.assign((key, values) => { extra.messages?.push({ ns, key, values }); return `${ns}.${key}`; }, { has: () => true }), useFormatter: () => ({ dateTime: () => 'fixture time', number: value => String(value), relativeTime: () => 'fixture relative time' }) },
     '@/api/errors': { ApiError, isRetryableApiError: () => false },
     '../../../../shared/ai-check': aiCheck,
     '../../../../shared/ai-cost': aiCost,
@@ -50,13 +53,16 @@ function harness(file, name, props, api, extra = {}) {
     './model-form': modelForm,
     './performance': performance,
     '@/components/ai/performance': performance,
+    '@/components/ai/status': status,
+    '../../../../shared/ai-management': { hasScheduledAiCheck: model => Boolean(model.live?.checkedAt) },
+    '@/hooks/useTimeAgo': { useTimeAgo: () => () => 'fixture time ago' },
     '@/components/ui/ToastHost': { toast: { success() {}, error() {} } },
     clsx: (...values) => values.filter(Boolean).join(' '),
     ...extra,
   })[name];
   return () => { cursor = 0; const tree=Component(props); for(const effect of effects.splice(0)) effect(); return tree; };
 }
-const channel = { id: 'channel', name: 'Channel', baseUrl: 'https://api.example.com/v1', protocol: 'openai', hasApiKey: true, revision: 'c1' };
+const channel = { id: 'channel', name: 'Channel', baseUrl: 'https://api.example.com/v1', protocol: 'openai', hasApiKey: true, headerNames: [], notificationChannelIds: [], notificationEnabled: true, intervalSec: 300, enabled: true, isPublic: false, revision: 'c1' };
 const model = { id: 'model', channelId: channel.id, name: 'Model', modelId: 'example-model', intervalSec: 300, timeoutMs: 30000, enabled: true, isPublic: false, revision: 'm1' };
 const live = { checkedAt: 100, outcome: 'ok', freshness: 'current', skipReason: null, latencyMs: 20, total: 2, ok: 1, availabilityPct: 50 };
 
@@ -455,4 +461,226 @@ test('sync all channels once, cap concurrency and include partial failures in th
   assert.deepEqual(await syncAllChannels(channels), { added: 6, removed: 12, failed: ['Channel 2'] });
   assert.deepEqual(calls, channels.map(c => c.id));
   assert.ok(peak <= 3);
+});
+
+
+test('channel editor keeps common intervals, custom validation and safe creation defaults', async () => {
+  const writes = [];
+  const render = harness('AiEditors.tsx', 'ChannelEditor', { channel: null, onClose() {}, onSaved() {} }, {
+    createChannel: async input => { writes.push(input); return { channel: { ...channel, ...input } }; },
+  });
+  assert.equal(byName(render(), 'intervalSec').props.value, '300');
+  assert.equal(byName(render(), 'enabled').props.isSelected, true);
+  assert.equal(byName(render(), 'isPublic').props.isSelected, false);
+  assert.equal(byName(render(), 'intervalSec').props.min, 60);
+  assert.equal(byName(render(), 'intervalSec').props.max, 86400);
+  assert.equal(byName(render(), 'intervalSec').props.step, 1);
+  const presets = all(render(), node => node.type === 'button' && Object.hasOwn(node.props, 'aria-pressed'));
+  assert.equal(presets.length, 5);
+  for (const [index, seconds] of [60, 300, 900, 1800, 3600].entries()) {
+    presets[index].props.onClick();
+    assert.equal(byName(render(), 'intervalSec').props.value, String(seconds));
+    assert.equal(all(render(), node => node.type === 'button' && node.props['aria-pressed'] === true).length, 1);
+  }
+  for (const value of ['59', '86401', '60.5', '', 'invalid']) {
+    byName(render(), 'intervalSec').props.onValueChange(value);
+    await submit(render);
+    assert.equal(writes.length, 0, `invalid custom interval ${value}`);
+    assert.equal(find(render(), node => typeof node.type === 'function' && node.type.name === 'FormError').props.error, 'admin.ai.invalidChannelInterval');
+  }
+  for (const value of ['60', '86400', '123']) {
+    byName(render(), 'intervalSec').props.onValueChange(value);
+    await submit(render);
+    assert.equal(writes.at(-1).intervalSec, Number(value));
+    assert.equal(writes.at(-1).enabled, true);
+    assert.equal(writes.at(-1).isPublic, false);
+    assert.equal(Object.hasOwn(writes.at(-1), 'confirmMonitoringMigration'), false);
+    assert.equal(Object.hasOwn(writes.at(-1), 'timeoutMs'), false);
+  }
+});
+
+test('channel monitoring and visibility are independent; totals use every actual model and stop when paused', async () => {
+  const writes = [], messages = [];
+  const render = harness('AiEditors.tsx', 'ChannelEditor', { channel, models: [model, { ...model, id: 'paused', enabled: false }, { ...model, id: 'other', channelId: 'other' }], onClose() {}, onSaved() {} }, {
+    updateChannel: async (_, input) => { writes.push(input); return { channel: { ...channel, ...input } }; },
+  }, { messages });
+  render();
+  assert.deepEqual(messages.filter(message => message.key === 'dailyEstimate').at(-1).values, { count: '576', month: '17280' });
+  assert.deepEqual(messages.filter(message => message.key === 'channelEstimateModels').at(-1).values, { count: 2 });
+  byName(render(), 'isPublic').props.onValueChange(true);
+  byName(render(), 'enabled').props.onValueChange(false);
+  assert.equal(byName(render(), 'isPublic').props.isSelected, true, 'pausing never turns visibility off');
+  assert.deepEqual(messages.filter(message => message.key === 'dailyEstimate').at(-1).values, { count: '0', month: '0' });
+  await submit(render);
+  assert.equal(writes[0].enabled, false);
+  assert.equal(writes[0].isPublic, true);
+  byName(render(), 'enabled').props.onValueChange(true);
+  byName(render(), 'isPublic').props.onValueChange(false);
+  assert.equal(byName(render(), 'enabled').props.isSelected, true, 'making private never pauses monitoring');
+  await submit(render);
+  assert.equal(writes[1].enabled, true);
+  assert.equal(writes[1].isPublic, false);
+  assert.equal(find(render(), node => node.type === 'NotificationPolicyControl').props.enabled, true, 'delivery policy remains an independent channel setting');
+  const emptyMessages = [];
+  const empty = harness('AiEditors.tsx', 'ChannelEditor', { channel, models: [], onClose() {}, onSaved() {} }, {}, { messages: emptyMessages });
+  empty();
+  assert.deepEqual(emptyMessages.filter(message => message.key === 'dailyEstimate').at(-1).values, { count: '0', month: '0' });
+});
+
+test('mixed legacy settings display all differences and cannot be saved without explicit migration consent', async () => {
+  const writes = [], messages = [];
+  const legacy = { ...channel, intervalSec: 60, enabled: true, isPublic: true, monitoringMigration: { modelCount: 3, intervals: [60, 120], enabledCount: 2, publicCount: 1 } };
+  const render = harness('AiEditors.tsx', 'ChannelEditor', { channel: legacy, onClose() {}, onSaved() {} }, {
+    updateChannel: async (_, input) => { writes.push(input); return { channel: { ...legacy, ...input } }; },
+    channel: async () => ({ channel: { ...legacy, headers: {} } }),
+  }, { messages });
+  assert.equal(byName(render(), 'intervalSec').props.value, '120', 'candidate is longest actual interval, not an arbitrary default');
+  assert.equal(byName(render(), 'enabled').props.isSelected, false);
+  assert.equal(byName(render(), 'isPublic').props.isSelected, false);
+  assert.equal(byName(render(), 'confirmMonitoringMigration').props.isSelected, false);
+  assert.deepEqual(messages.filter(message => message.key === 'monitoringMigrationIntervals').at(-1).values, { intervals: '60, 120' });
+  assert.deepEqual(messages.filter(message => message.key === 'monitoringMigrationEnabled').at(-1).values, { count: 2, total: 3 });
+  assert.deepEqual(messages.filter(message => message.key === 'monitoringMigrationPublic').at(-1).values, { count: 1, total: 3 });
+  assert.equal(button(expand(render()), 'admin.action.save').props.isDisabled, true);
+  byName(render(), 'name').props.onValueChange('Connection-only draft');
+  await submit(render);
+  assert.equal(writes.length, 0, 'direct form submission must not bypass consent');
+  byName(render(), 'confirmMonitoringMigration').props.onValueChange(true);
+  assert.equal(button(expand(render()), 'admin.action.save').props.isDisabled, false);
+  byName(render(), 'intervalSec').props.onValueChange('900');
+  byName(render(), 'enabled').props.onValueChange(true);
+  byName(render(), 'isPublic').props.onValueChange(false);
+  await submit(render);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].confirmMonitoringMigration, true);
+  assert.equal(writes[0].revision, 'c1');
+  assert.deepEqual([writes[0].intervalSec, writes[0].enabled, writes[0].isPublic], [900, true, false]);
+});
+
+
+test('revision conflict reload refreshes monitoring candidates and requires migration consent again', async () => {
+  const writes = [];
+  const legacy = { ...channel, monitoringMigration: { modelCount: 2, intervals: [60, 900], enabledCount: 1, publicCount: 1 } };
+  let latest = legacy;
+  const render = harness('AiEditors.tsx', 'ChannelEditor', { channel: legacy, onClose() {}, onSaved() {} }, {
+    updateChannel: async (_, input) => { writes.push(input); throw new ApiError('revision_conflict', 409); },
+    channel: async () => ({ channel: { ...latest, headers: {} } }),
+  });
+  render(); await tick();
+  byName(render(), 'confirmMonitoringMigration').props.onValueChange(true);
+  byName(render(), 'isPublic').props.onValueChange(true);
+  await submit(render);
+  const error = () => find(render(), node => typeof node.type === 'function' && node.type.name === 'FormError');
+  assert.equal(error().props.conflict, true);
+  latest = { ...channel, revision: 'c2', monitoringMigration: { modelCount: 4, intervals: [300, 1800], enabledCount: 0, publicCount: 0 } };
+  await error().props.reload(); await tick();
+  assert.equal(byName(render(), 'intervalSec').props.value, '1800');
+  assert.equal(byName(render(), 'enabled').props.isSelected, false);
+  assert.equal(byName(render(), 'isPublic').props.isSelected, false);
+  assert.equal(byName(render(), 'confirmMonitoringMigration').props.isSelected, false);
+  await submit(render);
+  assert.equal(writes.length, 1);
+  byName(render(), 'confirmMonitoringMigration').props.onValueChange(true);
+  await submit(render);
+  assert.equal(writes[1].revision, 'c2');
+  assert.equal(writes[1].confirmMonitoringMigration, true);
+});
+
+test('model create, edit and duplicate inherit channel controls without losing requests, pricing or timeout validation', async () => {
+  for (const mode of ['create', 'edit', 'duplicate']) {
+    const writes = [];
+    const source = { ...model, intervalSec: 900, enabled: true, isPublic: true, timeoutMs: 60000, inputPricePerMillion: 1.5, outputPricePerMillion: 2.5 };
+    const render = harness('AiEditors.tsx', 'ModelEditor', { channel: { ...channel, intervalSec: 60, enabled: false }, model: mode === 'edit' ? source : null, ...(mode === 'duplicate' ? { template: source } : {}), onClose() {}, onSaved() {} }, {
+      createModel: async input => { writes.push(input); return { model: { ...model, ...input } }; },
+      updateModel: async (_, input) => { writes.push(input); return { model: { ...model, ...input } }; },
+    });
+    for (const field of ['intervalSec', 'enabled', 'isPublic']) assert.equal(byName(render(), field), undefined, `${mode} must not have an independent ${field}`);
+    assert.equal(all(render(), node => node.type === 'button' && Object.hasOwn(node.props, 'aria-pressed')).length, 0, 'presets live only in the channel editor');
+    assert.equal(find(render(), node => typeof node.type === 'function' && node.type.name === 'Section' && node.props.title === 'admin.ai.timeout').props.hint, 'admin.ai.channelMonitoringInherited');
+    assert.equal(byName(render(), 'timeoutSec').props.max, 59);
+    byName(render(), 'modelId').props.onValueChange('new-model');
+    byName(render(), 'timeoutSec').props.onValueChange('60');
+    await submit(render);
+    assert.equal(writes.length, 0, 'validate against channel interval, not old model interval');
+    byName(render(), 'timeoutSec').props.onValueChange('59');
+    byName(render(), 'inputPricePerMillion').props.onValueChange('1.5');
+    byName(render(), 'outputPricePerMillion').props.onValueChange('2.5');
+    byName(render(), 'prompt').props.onValueChange('Return READY.');
+    byName(render(), 'maxOutputTokens').props.onValueChange('256');
+    byName(render(), 'expectedText').props.onValueChange('READY');
+    byName(render(), 'stream').props.onValueChange(true);
+    find(render(), node => node.type === 'RequestBodyEditor').props.onChange('{"temperature":0.2}');
+    await submit(render);
+    assert.equal(writes.length, 1);
+    assertInheritsMonitoring(writes[0]);
+    assert.equal(writes[0].channelId, channel.id);
+    assert.equal(writes[0].timeoutMs, 59000);
+    assert.equal(writes[0].inputPricePerMillion, 1.5);
+    assert.equal(writes[0].outputPricePerMillion, 2.5);
+    assert.deepEqual(writes[0].request, { prompt: 'Return READY.', maxOutputTokens: 256, expectedText: 'READY', stream: true, body: { temperature: 0.2 } });
+    assert.equal(mode === 'edit' ? writes[0].revision : undefined, mode === 'edit' ? 'm1' : undefined);
+  }
+});
+
+test('remote import has no independent monitoring controls and new model payloads always follow the channel', async () => {
+  for (const enabled of [true, false]) {
+    const writes = [], added = [];
+    let closes = 0;
+    const currentChannel = { ...channel, intervalSec: 60, enabled, isPublic: true };
+    const render = harness('AiImport.tsx', 'ImportModels', { channel: currentChannel, existing: [model], onClose() { closes++; }, onAdded: values => added.push(...values) }, {}, {
+      './api': { useRemoteModels: () => ({ data: { models: [{ id: model.modelId }, { id: 'new-model', name: 'New model' }, { id: 'another-model' }] } }), aiApi: { createModel: async input => { writes.push(input); return { model: { ...model, ...input, id: input.modelId } }; } } },
+    });
+    assert.equal(all(render(), node => node.type === 'Switch').length, 0);
+    for (const name of ['intervalSec', 'enabled', 'isPublic']) assert.equal(byName(render(), name), undefined);
+    assert.equal(all(render(), node => node.props.role === 'group' && node.props['aria-label'] === 'admin.ai.intervalPresets').length, 0);
+    assert.ok(text(render()).includes('admin.ai.channelMonitoringInherited'));
+    find(render(), node => node.type === 'Checkbox' && node.props['aria-label'] === 'new-model').props.onValueChange(true);
+    find(render(), node => node.type === 'Checkbox' && node.props['aria-label'] === 'another-model').props.onValueChange(true);
+    button(render(), 'admin.ai.importSubmit').props.onPress();
+    await tick();
+    assert.equal(writes.length, 2);
+    for (const write of writes) {
+      assertInheritsMonitoring(write);
+      assert.equal(write.timeoutMs, 30000);
+      assert.equal(write.channelId, channel.id);
+      assert.equal(write.request.prompt, 'Reply OK.');
+    }
+    assert.equal(added.length, 2);
+    assert.equal(closes, 1);
+  }
+});
+
+
+test('model rows keep independent health results and only read inherited monitoring settings; bulk offers delete only', () => {
+  const bulkCalls = [], messages = [];
+  const rows = [
+    { ...model, id: 'healthy', name: 'Healthy', live: { ...live, checkedAt: 100, outcome: 'ok', nextCheckAt: 0 }, recent: [] },
+    { ...model, id: 'failing', name: 'Failing', live: { ...live, checkedAt: 200, outcome: 'timeout', nextCheckAt: 0 }, recent: [] },
+  ];
+  const render = harness('AiModels.tsx', 'AiModelList', {
+    channel, models: rows, unavailable: false, filter: null, onFilter() {}, query: '', onQuery() {}, sort: 'created', onSort() {},
+    selected: new Set(rows.map(row => row.id)), onSelect() {}, onBulk: (...args) => bulkCalls.push(args), bulkProgress: null,
+    refreshInterval: 60000, results: {}, busy: null, focusId: null, onAdd() {}, onImport() {}, onHistory() {}, onCheck() {}, onEdit() {}, onDuplicate() {}, onDelete() {},
+  }, {}, { messages, './AiParts': new Proxy({ availabilityInk: () => '' }, { get: (target, key) => target[key] ?? key }) });
+  const list = render();
+  const modelRows = all(list, node => typeof node.type === 'function' && node.type.name === 'ModelRow');
+  assert.equal(modelRows.length, 2);
+  const healthy = expand(modelRows.find(row => row.props.model.id === 'healthy')), failing = expand(modelRows.find(row => row.props.model.id === 'failing'));
+  assert.ok(text(healthy).includes('ai.outcomes.ok'));
+  assert.equal(text(healthy).includes('ai.outcomes.timeout'), false);
+  assert.ok(text(failing).includes('ai.outcomes.timeout'));
+  assert.equal(text(failing).includes('ai.outcomes.ok'), false);
+  const pausedPublic = expand(modelRows[0].type({ ...modelRows[0].props, model: { ...model, enabled: false, isPublic: true, recent: [], live: { ...live, freshness: 'paused' } } }));
+  assert.ok(text(pausedPublic).includes('ai.freshness.paused'));
+  assert.equal(all(pausedPublic, node => node.type === 'EyeOff').length, 0, 'pausing does not label a public model private');
+  for (const row of [healthy, failing, pausedPublic]) {
+    assert.equal(all(row, node => node.type === 'Switch').length, 0);
+    assert.deepEqual(all(row, node => node.type === 'DropdownItem').map(node => node.props.key), ['edit', 'duplicate', 'delete']);
+    assert.equal(all(row, node => node.props.onValueChange && ['intervalSec', 'enabled', 'isPublic'].includes(node.props.name)).length, 0);
+  }
+  assert.ok(messages.some(message => message.key === 'everyMinutes' && message.values.n === 5), 'interval stays visible as read-only model output');
+  const bulk = expand(list.props.toolbar);
+  assert.deepEqual(all(bulk, node => node.type === 'Button').map(text), ['admin.action.delete', 'admin.ai.clearSelection']);
+  button(bulk, 'admin.action.delete').props.onPress();
+  assert.deepEqual(bulkCalls.map(([op, models]) => [op, models.map(model => model.id).sort()]), [['delete', ['failing', 'healthy']]]);
 });

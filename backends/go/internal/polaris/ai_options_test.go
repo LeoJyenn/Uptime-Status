@@ -95,7 +95,7 @@ func runAIOptions(t *testing.T, s *testServer) {
 		}
 		return result
 	}
-	channel := object(req("POST", "/api/admin/ai/channels", Object{"name": "Options fixture", "protocol": "openai", "baseUrl": "https://provider.example/v1", "apiKey": "fixture-secret", "headers": Object{"CF-Access-Client-Secret": "private-header-fixture"}}, 201)["channel"])
+	channel := object(req("POST", "/api/admin/ai/channels", Object{"name": "Options fixture", "protocol": "openai", "baseUrl": "https://provider.example/v1", "apiKey": "fixture-secret", "headers": Object{"CF-Access-Client-Secret": "private-header-fixture"}, "isPublic": true}, 201)["channel"])
 	path := "/api/admin/ai/channels/" + str(channel, "id")
 	stored, err := s.app.store.get(ctx, "ai_channel", str(channel, "id"))
 	if err != nil {
